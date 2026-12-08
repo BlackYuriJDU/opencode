@@ -323,6 +323,16 @@ const defaultEncoding = (
     : undefined
 }
 
+// Packages that take a `provider` setting to name the host; every other package sends unknown settings as request fields.
+const providerSettingPackages = [
+  "@opencode/ai/providers/anthropic-compatible",
+  "@opencode/ai/providers/openai-compatible",
+  "@opencode/ai/providers/openai-compatible-responses",
+]
+
+const takesProviderSetting = (specifier: string) =>
+  providerSettingPackages.some((name) => specifier === name || specifier.startsWith(`${name}/`))
+
 /** Settings and package loading shared by every model type: credentials, variables, canonical provider, overlays. */
 const loadCatalogPackage = Effect.fn("ModelResolver.loadCatalogPackage")(function* (
   model: RuntimeInfo,
@@ -339,7 +349,7 @@ const loadCatalogPackage = Effect.fn("ModelResolver.loadCatalogPackage")(functio
   )
   const settings = {
     ...(credential ? Struct.omit(mapped, ["accessToken", "apiKey", "authToken"]) : mapped),
-    ...(resolved.canonical === undefined ? {} : { provider: resolved.canonical }),
+    ...(resolved.canonical === undefined || !takesProviderSetting(specifier) ? {} : { provider: resolved.canonical }),
     ...nativeCredentialSettings(resolved, specifier, credential),
     headers: resolved.headers,
     body: resolved.body,
