@@ -3448,8 +3448,8 @@ describe("SessionRunnerLLM", () => {
     yield* s.llm.push(
       TestLLM.failAfter(streamDisconnected(), ...draft.slice(0, -1)),
       draft,
-      TestLLM.complete(
-        { reason: "error" },
+      TestLLM.failAfter(
+        new AIError({ reason: new UnknownProviderError({ message: "Compaction generation failed" }) }),
         StreamEvent.textDelta({ id: "failed", text: "## Objective\n- Failed draft" }),
       ),
       Stream.fail(rateLimited(60_000)),
@@ -6697,6 +6697,25 @@ describe("SessionRunnerLLM", () => {
       tokens: { input: 8, output: 2, reasoning: 1, cache: { read: 0, write: 0 } },
     })
     expect(yield* recordedEventTypes(sessionID)).not.toContain("session.step.ended.1")
+  })
+
+  scenario("projects structured refusals as visible text and a refusal failure", function* (s) {
+    yield* s.llm.push(
+      TestLLM.complete({ reason: "refusal", raw: "stop" }, StreamEvent.refusal({ text: "I can't help with that." })),
+    )
+
+    expect((yield* s.runPrompt("Refused request").pipe(Effect.flip)).message).toBe("The model refused the request")
+    expect(s.requests).toHaveLength(1)
+    expect(yield* s.context).toMatchObject([
+      { type: "user" },
+      {
+        type: "assistant",
+        finish: "refusal",
+        rawFinish: "stop",
+        error: { type: "provider.refusal", message: "The model refused the request" },
+        content: [Expected.text("I can't help with that.")],
+      },
+    ])
   })
 
   scenario("settles a local tool before one content-filter step failure", function* (s) {

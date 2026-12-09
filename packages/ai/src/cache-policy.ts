@@ -105,10 +105,10 @@ const markSystemBoundaries = (system: LLMRequest["system"], hint: CacheHint, bud
 const lastIndexOfRole = (messages: ReadonlyArray<Message>, role: Message["role"]): number =>
   messages.findLastIndex((m) => m.role === role)
 
-type CacheablePart = Exclude<ContentPart, { readonly type: "compaction" | "effort" }>
+type CacheablePart = Exclude<ContentPart, { readonly type: "compaction" | "effort" | "refusal" }>
 
 const isCacheablePart = (part: ContentPart): part is CacheablePart =>
-  part.type !== "compaction" && part.type !== "effort"
+  part.type !== "compaction" && part.type !== "effort" && part.type !== "refusal"
 
 // Mark the last text part of `messages[index]`. If no text part exists, mark
 // the last cacheable content part — that's the breakpoint position

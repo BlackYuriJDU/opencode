@@ -5,6 +5,7 @@ import {
   AssistantMessage,
   Message,
   CompactionPart,
+  RefusalPart,
   ToolCallPart,
   ToolOutput,
   ToolResultPart,
@@ -304,6 +305,14 @@ export const Finish = Schema.Struct({
 }).annotate({ identifier: "AI.Event.Finish" })
 export type Finish = Schema.Schema.Type<typeof Finish>
 
+/** The model's complete refusal, from a provider's structured refusal signal; the step finishes with `reason: "refusal"`. */
+export const Refusal = Schema.Struct({
+  type: Schema.tag("refusal"),
+  text: Schema.String,
+  native: Schema.optional(NativeMetadata),
+}).annotate({ identifier: "AI.Event.Refusal" })
+export type Refusal = Schema.Schema.Type<typeof Refusal>
+
 /** A generated media asset (image, audio, …) emitted by the model as first-class output rather than a tool result. */
 export const MediaEvent = Schema.Struct({
   type: Schema.tag("media"),
@@ -328,6 +337,7 @@ const streamEventTagged = Schema.Union([
   ReasoningStart,
   ReasoningDelta,
   ReasoningEnd,
+  Refusal,
   ToolInputStart,
   ToolInputDelta,
   ToolInputEnd,
@@ -360,6 +370,7 @@ export const StreamEvent = Object.assign(streamEventTagged, {
     ReasoningDelta.make({ ...input, id: contentBlockID(input.id) }),
   reasoningEnd: (input: WithID<ReasoningEnd, ContentBlockID>) =>
     ReasoningEnd.make({ ...input, id: contentBlockID(input.id) }),
+  refusal: Refusal.make,
   toolInputStart: (input: WithID<ToolInputStart, ToolCallID>) =>
     ToolInputStart.make({ ...input, id: toolCallID(input.id) }),
   toolInputDelta: (input: WithID<ToolInputDelta, ToolCallID>) =>
@@ -631,6 +642,11 @@ const reduceResponseState = (state: ResponseState, event: StreamEvent): Response
       return reduceContentDelta(next, "reasoning", event)
     case "reasoning-end":
       return reduceContentEnd(next, "reasoning", event)
+    case "refusal":
+      return appendContent(
+        next,
+        RefusalPart.make(event.text, event.native === undefined ? {} : { native: event.native }),
+      )
     case "tool-input-start":
       return reduceToolInputStart(next, event)
     case "tool-input-delta":
@@ -719,11 +735,11 @@ export namespace ResponseFold {
   export const result = (message: AssistantMessage, usage: Usage | undefined, finish: FinishDetails): TextResponse =>
     usage === undefined ? { message, finish } : { message, usage, finish }
 
-  /** Output that arrived before a failure, or `undefined` if only `step-start` did; an unfinished response reports `error`. */
+  /** Output that arrived before a failure, or `undefined` if only `step-start` did; an unfinished response reports `unknown`. */
   export const partial = (state: State) =>
     state.events.every((event) => event.type === "step-start")
       ? undefined
-      : result(state.message, state.usage, state.finish ?? { reason: "error" })
+      : result(state.message, state.usage, state.finish ?? { reason: "unknown" })
 }
 
 export namespace LLMResponse {

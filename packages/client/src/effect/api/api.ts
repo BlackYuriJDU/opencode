@@ -1043,7 +1043,7 @@ export type ExperimentalSessionLogOutput =
           readonly data: {
             readonly sessionID: Session.ID
             readonly assistantMessageID: SessionMessage.ID
-            readonly finish: "stop" | "length" | "tool-calls" | "content-filter" | "error" | "unknown"
+            readonly finish: "stop" | "length" | "tool-calls" | "content-filter" | "refusal" | "unknown" | "error"
             readonly rawFinish?: string | undefined
             readonly native?: SessionMessage.Native | undefined
             readonly cost: Money.USD
@@ -1076,7 +1076,7 @@ export type ExperimentalSessionLogOutput =
               readonly response?: { readonly body: string } | undefined
               readonly retryAfterMs?: number | undefined
             }
-            readonly finish?: "content-filter" | undefined
+            readonly finish?: "content-filter" | "refusal" | undefined
             readonly rawFinish?: string | undefined
             readonly native?: SessionMessage.Native | undefined
             readonly cost?: Money.USD | undefined

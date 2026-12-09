@@ -873,7 +873,9 @@ impl State {
         let data = &event.data;
         self.edit_assistant(&data.session_id, &data.assistant_message_id, |assistant| {
             assistant.time.completed = Some(event.created);
-            assistant.finish = Some(SessionMessageAssistantFinish::from(data.finish.as_deref().unwrap_or("error")));
+            assistant.finish = Some(SessionMessageAssistantFinish::from(
+                data.finish.as_ref().map_or("error", SessionStepFailedDataFinish::as_str),
+            ));
             assistant.error = Some(data.error.clone());
             assistant.retry = None;
             if let (Some(cost), Some(tokens)) = (data.cost, &data.tokens) {

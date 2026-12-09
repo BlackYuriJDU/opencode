@@ -287,6 +287,8 @@ export const make = Effect.gen(function* () {
         }
         const contentFiltered =
           Exit.isSuccess(stream) && recorded.finish?.finish === "content-filter" ? recorded.failure : undefined
+        // A refusal is the model's answer, not a provider failure, so it is never retried.
+        const refused = Exit.isSuccess(stream) && recorded.finish?.finish === "refusal" ? recorded.failure : undefined
         const unknownFinish =
           Exit.isSuccess(stream) && recorded.finish?.finish === "unknown"
             ? new AIError({
@@ -303,6 +305,7 @@ export const make = Effect.gen(function* () {
           (streamFailure instanceof AIError ? streamFailure : undefined) ?? unknownFinish ?? contentFilterFailure
         const llmError =
           contentFiltered ??
+          refused ??
           (llmFailure && !recorded.providerFailed ? toSessionError(llmFailure) : undefined) ??
           // The publisher dies on an invariant violation in provider data, such as a repeated tool call id.
           // Settle the assistant and its tools with that defect before the cause leaves the step.

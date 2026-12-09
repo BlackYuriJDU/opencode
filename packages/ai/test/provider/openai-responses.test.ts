@@ -2415,7 +2415,7 @@ describe("OpenAI Responses route", () => {
     }),
   )
 
-  it.effect("preserves standard refusal content as ordinary assistant text", () =>
+  it.effect("finishes standard refusal content as a refusal and replays it as assistant text", () =>
     Effect.gen(function* () {
       const response = yield* generateResponse(request).pipe(
         Effect.provide(
@@ -2477,11 +2477,11 @@ describe("OpenAI Responses route", () => {
         ),
       )
 
-      expect(response.text).toBe("I can't help with that.")
-      expect(response.finish).toEqual({ reason: "stop", raw: undefined })
+      expect(response.text).toBe("")
+      expect(response.finish).toEqual({ reason: "refusal", raw: undefined })
       expect(response.message.content).toEqual([
         {
-          type: "text",
+          type: "refusal",
           text: "I can't help with that.",
           native: { openai: { itemId: "msg_refusal", phase: "final_answer" } },
         },

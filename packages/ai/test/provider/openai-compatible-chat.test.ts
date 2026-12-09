@@ -755,7 +755,8 @@ describe("OpenAI-compatible Chat route", () => {
         ),
       )
 
-      expect(response.text).toBe("Hello world (refusal)")
+      expect(response.text).toBe("Hello world")
+      expect(Message.refusal(response.message)).toBe(" (refusal)")
       expect(response.reasoning).toBe("First then more thoughts")
       expect(response.finish).toEqual({ reason: "tool-calls", raw: "tool_calls" })
       expect(response.usage).toMatchObject({ inputTokens: 11, outputTokens: 7 })

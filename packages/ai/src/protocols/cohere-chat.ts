@@ -2,7 +2,15 @@ import { Effect, Schema, SchemaGetter } from "effect"
 import { Api } from "../api.js"
 import { Framing } from "../route/framing.js"
 import { Protocol } from "../route/protocol.js"
-import { StreamEvent, Usage, type FinishDetails, type LLMRequest } from "../schema/index.js"
+import {
+  AIError,
+  ProviderInternalError,
+  StreamEvent,
+  UnknownProviderError,
+  Usage,
+  type FinishDetails,
+  type LLMRequest,
+} from "../schema/index.js"
 import { ProviderShared } from "./shared.js"
 import { Lifecycle } from "./utils/lifecycle.js"
 import { ToolStream } from "./utils/tool-stream.js"
@@ -226,9 +234,6 @@ const finishDetails = (raw: string): FinishDetails => {
       return { reason: "length", raw }
     case "TOOL_CALL":
       return { reason: "tool-calls", raw }
-    case "ERROR":
-    case "TIMEOUT":
-      return { reason: "error", raw }
     default:
       return { reason: "unknown", raw }
   }
@@ -290,6 +295,18 @@ const step = Effect.fnUntraced(function* (state: State, event: Event) {
       return [{ ...state, tools: result.tools }, result.events ?? []] as const
     }
     case "message-end": {
+      if (event.delta.finish_reason === "ERROR" || event.delta.finish_reason === "TIMEOUT") {
+        const details = {
+          message: `Cohere Chat stopped with ${event.delta.finish_reason}`,
+          body: ProviderShared.encodeJson(event),
+        }
+        return yield* new AIError({
+          reason:
+            event.delta.finish_reason === "TIMEOUT"
+              ? new ProviderInternalError(details)
+              : new UnknownProviderError(details),
+        })
+      }
       const pending = yield* ToolStream.finishAll(ADAPTER, state.tools)
       events.push(...pending.events)
       const lifecycle = Lifecycle.finish(state.lifecycle, events, {

@@ -128,6 +128,10 @@ export function contentFilterError(summary: string, detail: string | undefined):
   return { type: "provider.content-filter", message: detail ? `${summary}: ${detail}` : summary }
 }
 
+export function refusalError(summary: string, detail: string | undefined): SessionError.Error {
+  return { type: "provider.refusal", message: detail ? `${summary}: ${detail}` : summary }
+}
+
 // OpenCode Console names what a refusing budget covers, in its envelope's metadata or, for Google clients, ErrorInfo.
 function budgetLimit(reason: AIError["reason"]): SessionError.Error {
   if (/"coverage"\s*:\s*"models"/.test(reason.body ?? ""))

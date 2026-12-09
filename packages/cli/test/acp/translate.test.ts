@@ -128,6 +128,11 @@ const rows: Row[] = [
     expected: { response: { stopReason: "refusal" }, failure: undefined },
   },
   {
+    name: "ends a model refusal with refusal and no error",
+    events: live(failed(root, { type: "provider.refusal", message: "The model refused the request" })),
+    expected: { response: { stopReason: "refusal" }, failure: undefined },
+  },
+  {
     name: "ends a server-side interruption with cancelled",
     events: live(durableEvent("session.execution.interrupted", { sessionID: root, reason: "shutdown" })),
     expected: { terminal: "interrupted", response: { stopReason: "cancelled" } },

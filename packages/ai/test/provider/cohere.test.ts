@@ -140,6 +140,34 @@ it.effect("Cohere rejects incomplete streams", () =>
   }),
 )
 
+it.effect("Cohere fails a stream that stops with ERROR or TIMEOUT, keeping the partial output", () =>
+  Effect.gen(function* () {
+    for (const [reason, tag] of [
+      ["ERROR", "UnknownProvider"],
+      ["TIMEOUT", "ProviderInternal"],
+    ] as const) {
+      const error = yield* ai
+        .generate(ai.request({ model: cohere.model("command-a-03-2025"), prompt: "Hi" }))
+        .pipe(
+          Effect.provide(
+            fixedResponse(
+              sseEvents(
+                { type: "message-start" },
+                { type: "content-delta", index: 0, delta: { message: { content: { text: "Part" } } } },
+                { type: "message-end", delta: { finish_reason: reason } },
+              ),
+            ),
+          ),
+          Effect.flip,
+        )
+      expect(error.reason._tag).toBe(tag)
+      expect(error.message).toContain(`Cohere Chat stopped with ${reason}`)
+      expect(error.isRetryable).toBe(true)
+      expect(error.partial && Message.text(error.partial.message)).toBe("Part")
+    }
+  }),
+)
+
 it.effect("Cohere ignores unknown stream events but rejects malformed known ones", () =>
   Effect.gen(function* () {
     const generate = (...events: ReadonlyArray<unknown>) =>

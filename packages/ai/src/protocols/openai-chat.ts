@@ -321,6 +321,8 @@ export interface ParserState {
   /** Latest `reasoning_opaque`; interleaved reasoning sends a new one before each tool call. */
   readonly reasoningOpaque?: string
   readonly reasoningEmitted: boolean
+  /** Refusal text so far; `delta.refusal` is OpenAI's structured refusal, distinct from `delta.content`. */
+  readonly refusal: string
   readonly latestToolIndex?: number
   readonly nextToolIndex: number
   readonly requireFinishReason: boolean
@@ -1151,7 +1153,7 @@ const step = (state: ParserState, event: OpenAIChatEvent) =>
     // and `finishEvents` closes it once with the complete metadata.
     if (delta?.content) lifecycle = Lifecycle.textDelta(lifecycle, events, "text-0", delta.content)
 
-    if (delta?.refusal) lifecycle = Lifecycle.textDelta(lifecycle, events, "text-0", delta.refusal)
+    if (delta?.refusal) lifecycle = Lifecycle.start(lifecycle)
 
     // Compatible providers may omit indexes. Prefer durable identity, then use
     // batch position for parallel deltas or the latest call for sparse chunks.
@@ -1246,6 +1248,7 @@ const step = (state: ParserState, event: OpenAIChatEvent) =>
         reasoningDetailsObserved,
         reasoningOpaque,
         reasoningEmitted,
+        refusal: delta?.refusal ? state.refusal + delta.refusal : state.refusal,
         latestToolIndex,
         nextToolIndex,
         requireFinishReason: state.requireFinishReason,
@@ -1281,8 +1284,19 @@ export const finishEvents = Effect.fnUntraced(function* (state: ParserState) {
       : state.toolCallEvents
   const hasToolCalls = toolCallEvents.length > 0
   const finish = state.finish
-    ? { ...state.finish, reason: state.finish.reason === "stop" && hasToolCalls ? "tool-calls" : state.finish.reason }
-    : { reason: hasToolCalls ? ("tool-calls" as const) : ("stop" as const) }
+    ? {
+        ...state.finish,
+        reason:
+          state.finish.reason === "stop" && state.refusal !== ""
+            ? "refusal"
+            : state.finish.reason === "stop" && hasToolCalls
+              ? "tool-calls"
+              : state.finish.reason,
+      }
+    : {
+        reason:
+          state.refusal !== "" ? ("refusal" as const) : hasToolCalls ? ("tool-calls" as const) : ("stop" as const),
+      }
   // Snapshot details at publish time so the emitted event never observes later
   // mutation of the accumulated `reasoningDetails` array.
   const metadata = reasoningMetadata(
@@ -1301,6 +1315,7 @@ export const finishEvents = Effect.fnUntraced(function* (state: ParserState) {
         )
       : state.lifecycle
   const ended = Lifecycle.reasoningEnd(started, events, "reasoning-0", metadata)
+  if (state.refusal !== "") events.push(StreamEvent.refusal({ text: state.refusal }))
   const lifecycle = toolCallEvents.length ? Lifecycle.start(ended) : ended
   events.push(...toolCallEvents)
   Lifecycle.finish(lifecycle, events, { ...finish, usage: state.usage })
@@ -1336,6 +1351,7 @@ export const protocol = Protocol.make({
       reasoningDetails: [],
       reasoningDetailsObserved: false,
       reasoningEmitted: false,
+      refusal: "",
       nextToolIndex: 0,
       requireFinishReason: request.model.compatibility?.requireFinishReason ?? true,
     }),

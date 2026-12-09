@@ -221,6 +221,10 @@ export const AssistantRetry = Schema.Struct({
   error: SessionError.Error,
 }).annotate({ identifier: "Session.Message.Assistant.Retry" })
 
+/** The provider's finish reason, or `error` when the step failed. */
+export const AssistantFinish = Schema.Literals([...FinishReason.literals, "error"])
+export type AssistantFinish = typeof AssistantFinish.Type
+
 export interface Assistant extends Schema.Schema.Type<typeof Assistant> {}
 export const Assistant = Schema.Struct({
   ...Base,
@@ -234,7 +238,7 @@ export const Assistant = Schema.Struct({
     end: Snapshot.ID.pipe(optional),
     files: Schema.Array(RelativePath).pipe(optional),
   }).pipe(optional),
-  finish: FinishReason.pipe(optional),
+  finish: AssistantFinish.pipe(optional),
   rawFinish: Schema.String.pipe(optional),
   /** Step-level native data, such as a provider's reason for blocking a response. */
   native: Native.pipe(optional),

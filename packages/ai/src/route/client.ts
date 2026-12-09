@@ -17,6 +17,7 @@ import type { NativeOptions } from "../schema/index.js"
 import type { LLMRequestInput } from "../text.js"
 import {
   AIError,
+  AssistantMessage,
   CompactionResponse,
   CompactionCheckpointResponse,
   AIErrorReason,
@@ -29,6 +30,7 @@ import {
   Usage,
   InvalidProviderOutputError,
   InvalidRequestError,
+  TextPart,
   ToolEntry,
   type LLMRequest,
   mergeGeneration,
@@ -356,9 +358,22 @@ const prepareRequest = (request: LLMRequest): LLMRequest => {
 // Sanitizing copies changed class instances into plain records; rebuild them so protocols see the canonical classes.
 const restoreClasses = (request: LLMRequest): LLMRequest => ({
   ...request,
-  messages: request.messages.map(Message.make),
+  messages: request.messages.map((message) => Message.make(replayRefusals(message))),
   tools: request.tools.map(ToolEntry.make),
 })
+
+// History replays a refusal as assistant text, which every protocol accepts.
+const replayRefusals = (message: Message): Message =>
+  message.role === "assistant" && message.content.some((part) => part.type === "refusal")
+    ? new AssistantMessage({
+        ...message,
+        content: message.content.map((part) =>
+          part.type === "refusal"
+            ? TextPart.make(part.text, part.native === undefined ? {} : { native: part.native })
+            : part,
+        ),
+      })
+    : message
 
 /** Prepares a request for its model's transport: options merged, policies applied, body built. */
 export const compile = Effect.fn("LLM.compile")(function* (request: LLMRequest, options?: StreamOptions) {

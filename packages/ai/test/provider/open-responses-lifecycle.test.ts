@@ -152,7 +152,7 @@ describe("Open Responses basic-item lifecycles", () => {
     }),
   )
 
-  it.effect("forgets never-streamed messages at implicit boundaries and preserves refusal phases", () =>
+  it.effect("forgets never-streamed messages at implicit boundaries and keeps refusal phases", () =>
     Effect.gen(function* () {
       const events = yield* collect(
         { type: "response.output_item.added", item: { type: "message", id: "msg_empty" } },
@@ -171,7 +171,7 @@ describe("Open Responses basic-item lifecycles", () => {
         { type: "response.output_item.done", item: { type: "message", id: "msg_3" } },
         completed,
       )
-      expect(events.filter((event) => event.type.startsWith("text-"))).toEqual([
+      expect(events.filter((event) => event.type.startsWith("text-") || event.type === "refusal")).toEqual([
         {
           type: "text-start",
           id: "msg_1",
@@ -184,24 +184,17 @@ describe("Open Responses basic-item lifecycles", () => {
           native: { "openai-compatible": { itemId: "msg_1", phase: "commentary" } },
         },
         {
-          type: "text-start",
-          id: "msg_2",
-          native: { "openai-compatible": { itemId: "msg_2", phase: null } },
-        },
-        { type: "text-delta", id: "msg_2", text: "Cannot help." },
-        {
-          type: "text-end",
-          id: "msg_2",
+          type: "refusal",
+          text: "Cannot help.",
           native: { "openai-compatible": { itemId: "msg_2", phase: "final_answer" } },
         },
         {
-          type: "text-start",
-          id: "msg_3",
+          type: "refusal",
+          text: "Done-only refusal.",
           native: { "openai-compatible": { itemId: "msg_3", phase: null } },
         },
-        { type: "text-delta", id: "msg_3", text: "Done-only refusal." },
-        { type: "text-end", id: "msg_3", native: { "openai-compatible": { itemId: "msg_3", phase: null } } },
       ])
+      expect(events.at(-1)).toMatchObject({ type: "finish", reason: "refusal" })
     }),
   )
 
@@ -239,17 +232,9 @@ describe("Open Responses basic-item lifecycles", () => {
           text: "Done-only text.",
           native: { "openai-compatible": { itemId: "msg_text" } },
         },
-        {
-          type: "text-start",
-          id: "msg_refusal",
-          native: { "openai-compatible": { itemId: "msg_refusal" } },
-        },
-        {
-          type: "text-end",
-          id: "msg_refusal",
-          text: "Done-only refusal.",
-          native: { "openai-compatible": { itemId: "msg_refusal" } },
-        },
+      ])
+      expect(events.filter((event) => event.type === "refusal")).toEqual([
+        { type: "refusal", text: "Done-only refusal.", native: { "openai-compatible": { itemId: "msg_refusal" } } },
       ])
     }),
   )

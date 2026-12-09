@@ -25,6 +25,7 @@ import {
   NativeMetadata,
   TransportError,
   ToolResultValue,
+  UnknownProviderError,
   type ContentPart,
   type HttpMiddleware,
   type LLMRequest,
@@ -611,6 +612,8 @@ function assistantPart(part: ContentPart): AssistantContent {
         message: "AI SDK routes cannot replay native provider compaction state",
       })
     case "text":
+    // AI SDK prompts have no refusal part, so a refusal replays as the text it is.
+    case "refusal":
       return [{ type: "text", text: part.text, providerOptions: metadataProviderOptions(part.native) }]
     case "media":
       return [{ type: "file", mediaType: part.media.mediaType, data: fileData(part.media), filename: part.filename }]
@@ -848,9 +851,17 @@ function streamPartEvents(
         }),
       ])
     case "finish":
+      if (event.finishReason.unified === "error")
+        return Effect.fail(
+          new AIError({
+            reason: new UnknownProviderError({
+              message: `Provider reported an error (finish reason: ${event.finishReason.raw ?? "error"})`,
+            }),
+          }),
+        )
       return Effect.succeed([
         StreamEvent.finish({
-          reason: finishReason(event.finishReason),
+          reason: finishReason(event.finishReason.unified),
           raw: event.finishReason.raw,
           usage: usage(event.usage),
           native: nativeMetadata(event.providerMetadata),
@@ -899,8 +910,8 @@ function usage(input: Extract<LanguageModelV3StreamPart, { type: "finish" }>["us
   return Object.values(output).some((value) => value !== undefined) ? output : undefined
 }
 
-function finishReason(value: LanguageModelV3FinishReason): FinishReason {
-  return value.unified === "other" ? "unknown" : value.unified
+function finishReason(value: Exclude<LanguageModelV3FinishReason["unified"], "error">): FinishReason {
+  return value === "other" ? "unknown" : value
 }
 
 function nativeMetadata(value: unknown) {

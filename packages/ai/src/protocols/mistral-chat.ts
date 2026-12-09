@@ -453,9 +453,6 @@ const mapFinishReason = (reason: string) => {
       return "tool-calls" as const
     case "content_filter":
       return "content-filter" as const
-    case "error":
-    case "network_error":
-      return "error" as const
     default:
       return "unknown" as const
   }
@@ -654,18 +651,21 @@ const step = Effect.fnUntraced(function* (state: ParserState, event: MistralEven
   const withTools = yield* appendTools(withContent, events, choice?.delta?.tool_calls ?? [])
   if (!choice?.finish_reason) return [{ ...withTools, usage }, events] as const
 
-  const finish = {
-    reason: mapFinishReason(choice.finish_reason),
-    raw: choice.finish_reason,
-  }
-  if (finish.reason === "error") {
+  if (choice.finish_reason === "error" || choice.finish_reason === "network_error") {
     const details = {
-      message: `Mistral Chat stopped with ${finish.raw}`,
+      message: `Mistral Chat stopped with ${choice.finish_reason}`,
       body: ProviderShared.encodeJson(event),
     }
     return yield* new AIError({
-      reason: finish.raw === "network_error" ? new ProviderInternalError(details) : new UnknownProviderError(details),
+      reason:
+        choice.finish_reason === "network_error"
+          ? new ProviderInternalError(details)
+          : new UnknownProviderError(details),
     })
+  }
+  const finish = {
+    reason: mapFinishReason(choice.finish_reason),
+    raw: choice.finish_reason,
   }
   const incomplete = finish.reason === "length" || finish.reason === "content-filter"
   if (!incomplete && Object.keys(withTools.pendingTools).length > 0)

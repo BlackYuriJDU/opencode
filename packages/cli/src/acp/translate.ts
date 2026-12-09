@@ -154,7 +154,12 @@ export function projectChild(ctx: TurnContext, child: Child) {
 export function failure(state: TurnState) {
   const error = state.stepError ?? state.executionError
   if (error?.type === "provider.auth") return new ACPError.AuthRequiredError()
-  if (error && error.type !== "aborted" && error.type !== "provider.content-filter") {
+  if (
+    error &&
+    error.type !== "aborted" &&
+    error.type !== "provider.content-filter" &&
+    error.type !== "provider.refusal"
+  ) {
     return new ACPError.ServiceFailureError({
       safeMessage: error.message || "OpenCode prompt failed",
       service: "session",
@@ -523,7 +528,13 @@ function resolveStopReason(input: {
 }): PromptResponse["stopReason"] {
   if (input.terminal === "interrupted" || input.error === "aborted") return "cancelled"
   if (input.finish === "length") return "max_tokens"
-  if (input.finish === "content-filter" || input.error === "provider.content-filter") return "refusal"
+  if (
+    input.finish === "content-filter" ||
+    input.finish === "refusal" ||
+    input.error === "provider.content-filter" ||
+    input.error === "provider.refusal"
+  )
+    return "refusal"
   return "end_turn"
 }
 

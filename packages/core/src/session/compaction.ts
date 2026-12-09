@@ -9,7 +9,6 @@ import {
   type LLMRequest,
   Message,
   type ToolEntry,
-  UnknownProviderError,
   type StreamOptions,
   type Usage,
 } from "@opencode/ai/effect"
@@ -38,7 +37,7 @@ import { SessionRunnerRetry } from "./runner/retry.js"
 import { toLLMMessages } from "./runner/to-llm-message.js"
 import { SessionRecentText } from "./recent-text.js"
 import { SessionStore } from "./store.js"
-import { contentFilterError, toSessionError } from "./to-session-error.js"
+import { contentFilterError, refusalError, toSessionError } from "./to-session-error.js"
 import { SessionUsage } from "./usage.js"
 
 export type Settings = {
@@ -858,10 +857,6 @@ export const layer = Layer.effect(
                         }),
                       }),
                     )
-                  case "error":
-                    return Effect.fail(
-                      new AIError({ reason: new UnknownProviderError({ message: "Compaction generation failed" }) }),
-                    )
                   case "length":
                     return unusable({
                       type: "compaction.failed",
@@ -869,6 +864,8 @@ export const layer = Layer.effect(
                     })
                   case "content-filter":
                     return unusable(contentFilterError("Compaction summary was blocked by the provider", event.detail))
+                  case "refusal":
+                    return unusable(refusalError("The model refused to write the compaction summary", event.detail))
                   default:
                     return Effect.succeed(streamed)
                 }
@@ -1315,7 +1312,7 @@ export const estimatePart = (part: ContentPart): number => {
   // An encrypted native compaction has no locally measurable size.
   if (part.type === "compaction") return Token.estimate(part.text ?? "")
   if (part.type === "effort") return 0
-  if (part.type === "text" || part.type === "reasoning") return Token.estimate(part.text)
+  if (part.type === "text" || part.type === "reasoning" || part.type === "refusal") return Token.estimate(part.text)
   if (part.type === "media") return estimateMedia(part.media.mediaType, SessionModelRequest.mediaBytes(part.media))
   if (part.type === "tool-call") return Token.estimate(part.name + (JSON.stringify(part.input) ?? ""))
 

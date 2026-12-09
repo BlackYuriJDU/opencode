@@ -1,15 +1,6 @@
 export * as Generate from "./generate.js"
 
-import {
-  ai,
-  AI,
-  AIError,
-  Media,
-  Message,
-  type VideoAspectRatio,
-  type VideoModel,
-  type VideoStatus,
-} from "@opencode/ai/effect"
+import { ai, AI, AIError, Media, type VideoAspectRatio, type VideoModel, type VideoStatus } from "@opencode/ai/effect"
 import type {
   DecisionRequest,
   DecisionResult,
@@ -162,7 +153,10 @@ export const layer = Layer.effect(
           ModelRetry.retryOneShot,
           Effect.mapError((error) => providerError(resolved.ref, error)),
         )
-      return Message.text(response.message)
+      // This endpoint returns only a string, so a structured refusal is returned as the reply.
+      return response.message.content
+        .flatMap((part) => (part.type === "text" || part.type === "refusal" ? [part.text] : []))
+        .join("")
     })
 
     // A ref no model of this type has: another type's model (422) or no model at all (404).

@@ -9,6 +9,7 @@ import {
   ProviderInternalError,
   QuotaExceededError,
   RateLimitError,
+  StreamEvent,
   TransportError,
 } from "@opencode/ai/effect"
 import { AIHttpClient } from "@opencode/core/effect/app-node-platform"
@@ -132,6 +133,17 @@ retryIt.effect("retries a stateless call the provider never received", () =>
     const requests = yield* llm.requests()
     expect(requests).toHaveLength(2)
     expect(requests[1]).toBe(requests[0])
+  }),
+)
+
+retryIt.effect("returns a structured refusal as the reply text", () =>
+  Effect.gen(function* () {
+    const generate = yield* Generate.Service
+    const llm = yield* TestLLM.Test
+    yield* llm.push(
+      TestLLM.complete({ reason: "refusal", raw: "stop" }, StreamEvent.refusal({ text: "I can't help with that." })),
+    )
+    expect(yield* generate.text({ prompt: "Refused request", model: reference })).toBe("I can't help with that.")
   }),
 )
 

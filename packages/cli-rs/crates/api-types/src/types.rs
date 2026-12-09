@@ -1622,8 +1622,9 @@ SessionMessageAssistantFinish {
     Length => "length",
     ToolCalls => "tool-calls",
     ContentFilter => "content-filter",
-    Error => "error",
+    Refusal => "refusal",
     Unknown2 => "unknown",
+    Error => "error",
 }
 }
 
@@ -4229,6 +4230,13 @@ pub struct SessionStepEnded {
     pub data: SessionStepEndedData,
 }
 
+literal_enum! {
+SessionStepFailedDataFinish {
+    ContentFilter => "content-filter",
+    Refusal => "refusal",
+}
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct SessionStepFailedData {
     #[serde(rename = "sessionID")]
@@ -4237,7 +4245,7 @@ pub struct SessionStepFailedData {
     pub assistant_message_id: SessionMessageID,
     pub error: SessionStructuredError,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub finish: Option<String>,
+    pub finish: Option<SessionStepFailedDataFinish>,
     #[serde(rename = "rawFinish", default, skip_serializing_if = "Option::is_none")]
     pub raw_finish: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

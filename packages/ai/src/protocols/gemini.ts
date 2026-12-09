@@ -527,20 +527,21 @@ const terminalFinishReason = (finishReason: string | null | undefined) =>
 
 const RECOVERABLE_FINISH_REASONS = new Set(["MALFORMED_RESPONSE", "MALFORMED_FUNCTION_CALL", "UNEXPECTED_TOOL_CALL"])
 
+// Gemini stops with these when it could not produce a valid response; they fail the call instead of finishing it.
+const FAILED_FINISH_REASONS = new Set([
+  "MALFORMED_FUNCTION_CALL",
+  "UNEXPECTED_TOOL_CALL",
+  "NO_IMAGE",
+  "TOO_MANY_TOOL_CALLS",
+  "MISSING_THOUGHT_SIGNATURE",
+  "MALFORMED_RESPONSE",
+])
+
 const mapFinishReason = (finishReason: string | undefined, hasToolCalls: boolean): FinishReason => {
   if (finishReason === undefined) return hasToolCalls ? "tool-calls" : "unknown"
   if (finishReason === "STOP") return hasToolCalls ? "tool-calls" : "stop"
   if (finishReason === "MAX_TOKENS") return "length"
   if (GeminiGenerateContent.contentFiltered(finishReason)) return "content-filter"
-  if (
-    finishReason === "MALFORMED_FUNCTION_CALL" ||
-    finishReason === "UNEXPECTED_TOOL_CALL" ||
-    finishReason === "NO_IMAGE" ||
-    finishReason === "TOO_MANY_TOOL_CALLS" ||
-    finishReason === "MISSING_THOUGHT_SIGNATURE" ||
-    finishReason === "MALFORMED_RESPONSE"
-  )
-    return "error"
   return "unknown"
 }
 
@@ -616,7 +617,7 @@ const step = (state: ParserState, event: GeminiEvent | NextRequest) => {
     usage: event.usageMetadata ?? state.usage,
     finishReason: finishReason ?? state.finishReason,
   }
-  if (finishReason && mapFinishReason(finishReason, state.hasToolCalls) === "error")
+  if (finishReason && FAILED_FINISH_REASONS.has(finishReason))
     return Effect.fail(
       new AIError({
         reason: new InvalidProviderOutputError({

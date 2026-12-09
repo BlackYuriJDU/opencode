@@ -48,7 +48,7 @@ describe("Open Responses completed item text", () => {
     )
   })
 
-  it.effect("joins completed text and refusal parts without streamed text", () =>
+  it.effect("splits completed text and refusal parts without streamed text", () =>
     Effect.gen(function* () {
       const response = yield* generate(
         { type: "response.output_item.added", item: { type: "message", id: "msg_1" } },
@@ -65,7 +65,11 @@ describe("Open Responses completed item text", () => {
         },
         completed,
       )
-      expect(response.text).toBe("Answer. Cannot help.")
+      expect(response.text).toBe("Answer. ")
+      expect(response.message.content.filter((part) => part.type === "refusal").map((part) => part.text)).toEqual([
+        "Cannot help.",
+      ])
+      expect(response.finish.reason).toBe("refusal")
       expect(response.events.filter((event) => event.type === "text-start")).toHaveLength(1)
       expect(response.events.filter((event) => event.type === "text-end")).toHaveLength(1)
     }),

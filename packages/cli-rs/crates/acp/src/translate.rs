@@ -283,7 +283,7 @@ pub fn failure(state: &TurnState) -> Option<Failure> {
     if error.r#type == "provider.auth" {
         return Some(Failure::AuthRequired);
     }
-    if error.r#type == "aborted" || error.r#type == "provider.content-filter" {
+    if error.r#type == "aborted" || error.r#type == "provider.content-filter" || error.r#type == "provider.refusal" {
         return None;
     }
     Some(Failure::ServiceFailure {
@@ -651,7 +651,9 @@ fn stop_reason(terminal: Terminal, finish: Option<&str>, error: Option<&str>) ->
     if finish == Some("length") {
         return "max_tokens";
     }
-    if finish == Some("content-filter") || error == Some("provider.content-filter") {
+    if matches!(finish, Some("content-filter" | "refusal"))
+        || matches!(error, Some("provider.content-filter" | "provider.refusal"))
+    {
         return "refusal";
     }
     "end_turn"

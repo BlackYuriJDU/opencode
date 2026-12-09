@@ -1988,7 +1988,7 @@ describe("Anthropic Messages route", () => {
     }),
   )
 
-  it.effect("carries a refusal's explanation and category as the content-filter finish detail", () =>
+  it.effect("carries a refusal stop and its explanation and category as the finish detail", () =>
     Effect.gen(function* () {
       const refusal = (stop_details: unknown) =>
         ai.generate(request).pipe(
@@ -2014,17 +2014,17 @@ describe("Anthropic Messages route", () => {
           explanation: "This request was declined because it could enable cyber harm.",
         })).finish,
       ).toEqual({
-        reason: "content-filter",
+        reason: "refusal",
         raw: "refusal",
         detail: "This request was declined because it could enable cyber harm. (cyber)",
       })
       expect((yield* refusal({ type: "refusal", category: "cyber", explanation: null })).finish).toEqual({
-        reason: "content-filter",
+        reason: "refusal",
         raw: "refusal",
         detail: "cyber",
       })
       expect((yield* refusal({ type: "refusal", category: null, explanation: null })).finish).toEqual({
-        reason: "content-filter",
+        reason: "refusal",
         raw: "refusal",
       })
     }),

@@ -177,6 +177,22 @@ export const ReasoningPart: Schema.Codec<ReasoningPart, typeof reasoningPartSche
   }),
 })
 
+const refusalPartSchema = Schema.Struct({
+  type: Schema.Literal("refusal"),
+  text: Schema.String,
+  native: Schema.optional(NativeMetadata),
+}).annotate({ identifier: "AI.Content.Refusal" })
+/** The model's refusal, from a provider's structured refusal signal. A refusal written as an ordinary answer stays text. */
+export type RefusalPart = Schema.Schema.Type<typeof refusalPartSchema>
+
+export const RefusalPart = withStatics(refusalPartSchema, {
+  make: (text: string, options: Omit<RefusalPart, "type" | "text"> = {}): RefusalPart => ({
+    type: "refusal",
+    text,
+    ...options,
+  }),
+})
+
 /** A provider-generated context checkpoint, distinct from visible assistant text. */
 type CompactionContent =
   | { readonly encrypted: string; readonly text?: never }
@@ -223,6 +239,7 @@ export const ContentPart = Schema.Union([
   ToolCallPart,
   ToolResultPart,
   ReasoningPart,
+  RefusalPart,
   CompactionPart,
   EffortPart,
 ]).pipe(Schema.toTaggedUnion("type"))
@@ -280,7 +297,7 @@ const assistantMessageFields = {
   id: Schema.optional(Schema.String),
   role: Schema.Literal("assistant"),
   content: Schema.Array(
-    Schema.Union([TextPart, ReasoningPart, ToolCallPart, ToolResultPart, MediaPart, CompactionPart]).pipe(
+    Schema.Union([TextPart, ReasoningPart, RefusalPart, ToolCallPart, ToolResultPart, MediaPart, CompactionPart]).pipe(
       Schema.toTaggedUnion("type"),
     ),
   ),
@@ -402,6 +419,9 @@ export const Message = withStatics(messageSchema, {
   /** Concatenated text of an assistant message's reasoning parts. */
   reasoning: (message: AssistantMessage) =>
     message.content.flatMap((part) => (part.type === "reasoning" ? [part.text] : [])).join(""),
+  /** Concatenated text of an assistant message's refusal parts. */
+  refusal: (message: AssistantMessage) =>
+    message.content.flatMap((part) => (part.type === "refusal" ? [part.text] : [])).join(""),
   /** The tool calls in an assistant message, provider-executed ones included. */
   toolCalls: (message: AssistantMessage) =>
     message.content.filter((part): part is ToolCallPart => part.type === "tool-call"),

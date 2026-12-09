@@ -13,7 +13,7 @@ import { SessionMessage } from "../message.js"
 import { SessionSchema } from "../schema.js"
 import { SessionError } from "@opencode/schema/session-error"
 import { Money } from "@opencode/schema/money"
-import { contentFilterError } from "../to-session-error.js"
+import { contentFilterError, refusalError } from "../to-session-error.js"
 import type { Tool } from "../../tool.js"
 import { LiveText } from "./live-text.js"
 import { LiveToolMetadata } from "./live-tool-metadata.js"
@@ -35,6 +35,7 @@ const asRecord = (value: unknown): Record<string, unknown> => (isRecord(value) ?
 /** Provider events that carry a step's first generated token, matching how the stream counts output. */
 const beginsOutput = (event: StreamEvent) =>
   event.type === "text-start" ||
+  event.type === "refusal" ||
   event.type === "reasoning-start" ||
   event.type === "tool-input-start" ||
   event.type === "tool-input-error" ||
@@ -126,6 +127,7 @@ export const createStreamEventPublisher = (bus: Pick<Bus.Interface, "publish">, 
   const assistantMessageID = input.assistantMessageID
   let stepStarted = false
   let providerFailed = false
+  let refusals = 0
   let outputStarted = false
   let stepFailure: SessionError.Error | undefined
   let stepSettlement: StepRecord["finish"]
@@ -437,7 +439,10 @@ export const createStreamEventPublisher = (bus: Pick<Bus.Interface, "publish">, 
       sessionID: input.sessionID,
       assistantMessageID,
       error: stepFailure,
-      finish: stepSettlement?.finish === "content-filter" ? stepSettlement.finish : undefined,
+      finish:
+        stepSettlement?.finish === "content-filter" || stepSettlement?.finish === "refusal"
+          ? stepSettlement.finish
+          : undefined,
       rawFinish: stepSettlement?.rawFinish,
       native: stepSettlement?.native,
       ...details,
@@ -469,6 +474,20 @@ export const createStreamEventPublisher = (bus: Pick<Bus.Interface, "publish">, 
         yield* text.end(event.id, native(event.native), event.text)
         LiveText.clear(assistantMessageID)
         return
+      // A structured refusal stays visible as the assistant's text; the step's refusal finish marks it.
+      case "refusal": {
+        outputStarted = true
+        const id = `refusal-${refusals++}`
+        const refusalOrdinal = yield* text.start(id, native(event.native))
+        yield* publishPendingDeltas()
+        yield* bus.publish(SessionEvent.Text.Started, {
+          sessionID: input.sessionID,
+          assistantMessageID: yield* startAssistant(),
+          ordinal: refusalOrdinal,
+        })
+        yield* text.end(id, native(event.native), event.text)
+        return
+      }
       case "reasoning-start":
         outputStarted = true
         const startedReasoningOrdinal = yield* reasoning.start(event.id, native(event.native))
@@ -576,6 +595,11 @@ export const createStreamEventPublisher = (bus: Pick<Bus.Interface, "publish">, 
         if (event.reason === "content-filter") {
           providerFailed = true
           yield* failAssistant(contentFilterError("Provider blocked the response", event.detail))
+          return
+        }
+        if (event.reason === "refusal") {
+          providerFailed = true
+          yield* failAssistant(refusalError("The model refused the request", event.detail))
           return
         }
         return

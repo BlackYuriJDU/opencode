@@ -1206,7 +1206,7 @@ describe("OpenAI Chat route", () => {
     }),
   )
 
-  it.effect("preserves streamed refusals as ordinary assistant text", () =>
+  it.effect("finishes a streamed refusal as a refusal part and replays it as assistant text", () =>
     Effect.gen(function* () {
       const response = yield* generateResponse(request).pipe(
         Effect.provide(
@@ -1220,9 +1220,9 @@ describe("OpenAI Chat route", () => {
         ),
       )
 
-      expect(response.text).toBe("I can't help with that.")
-      expect(response.finish).toEqual({ reason: "stop", raw: "stop" })
-      expect(response.message.content).toEqual([{ type: "text", text: "I can't help with that." }])
+      expect(response.text).toBe("")
+      expect(response.finish).toEqual({ reason: "refusal", raw: "stop" })
+      expect(response.message.content).toEqual([{ type: "refusal", text: "I can't help with that." }])
 
       const replay = yield* compileRequest(ai.request({ model, messages: [response.message] }))
       expect(replay.body.messages).toEqual([{ role: "assistant", content: "I can't help with that." }])
@@ -1245,15 +1245,12 @@ describe("OpenAI Chat route", () => {
 
       expect(response.message.content).toEqual([
         { type: "reasoning", text: "", native: { openai: { reasoningDetails: [] } } },
-        {
-          type: "text",
-          text: "I can't help with that.",
-        },
+        { type: "refusal", text: "I can't help with that." },
       ])
     }),
   )
 
-  it.effect("joins content and refusal deltas into ordinary assistant text", () =>
+  it.effect("keeps refusal deltas apart from answer text", () =>
     Effect.gen(function* () {
       const response = yield* generateResponse(request).pipe(
         Effect.provide(
@@ -1268,11 +1265,11 @@ describe("OpenAI Chat route", () => {
         ),
       )
 
-      expect(response.text).toBe("No. Alternative. Still no.")
-      expect(response.events.filter((event) => event.type === "text-start").map((event) => event.id)).toEqual([
-        "text-0",
+      expect(response.message.content).toEqual([
+        { type: "text", text: " Alternative." },
+        { type: "refusal", text: "No. Still no." },
       ])
-      expect(response.events.filter((event) => event.type === "text-end").map((event) => event.id)).toEqual(["text-0"])
+      expect(response.finish.reason).toBe("refusal")
     }),
   )
 

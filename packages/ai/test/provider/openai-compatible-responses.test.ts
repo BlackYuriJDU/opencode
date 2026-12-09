@@ -230,7 +230,14 @@ describe("Open Responses-compatible route", () => {
       )
 
       expect(prepared.body.input).toEqual([
-        { type: "function_call", call_id: "call_1", name: "crm_lookup", namespace: undefined, arguments: "{}", status: "completed" },
+        {
+          type: "function_call",
+          call_id: "call_1",
+          name: "crm_lookup",
+          namespace: undefined,
+          arguments: "{}",
+          status: "completed",
+        },
         { type: "function_call_output", call_id: "call_1", output: "done" },
       ])
     }),
@@ -612,6 +619,11 @@ describe("Open Responses-compatible route", () => {
                   },
                 ])
                 expect(response.events.filter((event) => event.type === "reasoning-end")).toHaveLength(1)
+                return
+              }
+              if (event.type.startsWith("response.refusal.")) {
+                expect(response.message.content).toEqual([{ type: "refusal", text: "Preserved", native: metadata }])
+                expect(response.finish.reason).toBe("refusal")
                 return
               }
               expect(response.message.content).toEqual([{ type: "text", text: "Preserved", native: metadata }])
@@ -1005,7 +1017,7 @@ describe("Open Responses-compatible route", () => {
     }),
   )
 
-  it.effect("preserves standard refusal content as ordinary assistant text", () =>
+  it.effect("finishes standard refusal content as a refusal and replays it as assistant text", () =>
     Effect.gen(function* () {
       const model = openaiCompatibleResponses({
         apiKey: "test-key",
@@ -1041,9 +1053,10 @@ describe("Open Responses-compatible route", () => {
         ),
       )
 
+      expect(response.finish.reason).toBe("refusal")
       expect(response.message.content).toEqual([
         {
-          type: "text",
+          type: "refusal",
           text: "I can't help with that.",
           native: { example: { itemId: "msg_refusal" } },
         },

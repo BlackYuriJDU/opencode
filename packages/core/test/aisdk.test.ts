@@ -437,6 +437,31 @@ it.effect("closes the open AI SDK reasoning part when the next one starts", () =
   }),
 )
 
+it.effect("fails an AI SDK stream that finishes with an error", () =>
+  Effect.gen(function* () {
+    const aisdk = yield* AISDK.Service
+    yield* aisdk.hook.sdk((event) => {
+      event.sdk = {
+        languageModel: () =>
+          streamModel([
+            { type: "text-start", id: "msg_1" },
+            { type: "text-delta", id: "msg_1", delta: "Part" },
+            { type: "finish", finishReason: { unified: "error", raw: "ERROR" }, usage },
+          ]),
+      }
+    })
+
+    const resolved = yield* aisdk.model(model("@ai-sdk/gateway"))
+    const error = yield* ai
+      .generate(ai.request({ model: resolved, prompt: "Hi" }))
+      .pipe(Effect.provide(client), Effect.flip)
+
+    expect(error.reason._tag).toBe("UnknownProvider")
+    expect(error.message).toContain("finish reason: ERROR")
+    expect(error.partial && Message.text(error.partial.message)).toBe("Part")
+  }),
+)
+
 it.effect("normalizes repeated, reopened, and overlapping AI SDK fragment boundaries", () =>
   Effect.gen(function* () {
     const aisdk = yield* AISDK.Service

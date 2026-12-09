@@ -240,7 +240,7 @@ export class AIError extends Schema.TaggedError<AIError>()("AI.Error", {
   override readonly cause = this.reason
   /**
    * The response that arrived before `generate` (including its `schema` decode) or a `loop` step failed; an
-   * unfinished one reports `finish.reason: "error"`. Not in the schema, so encoding omits it.
+   * unfinished one reports `finish.reason: "unknown"`. Not in the schema, so encoding omits it.
    */
   readonly partial?: TextResponse
 
