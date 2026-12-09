@@ -19,6 +19,7 @@ const ERROR_TYPES: &[&str] = &[
     "provider.free-limit",
     "provider.go-limit",
     "provider.go-access",
+    "provider.refusal",
 ];
 
 #[test]
