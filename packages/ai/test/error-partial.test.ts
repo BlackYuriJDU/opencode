@@ -35,8 +35,6 @@ describe("AIError.partial", () => {
 
       expect(error.reason).toBe(overloaded.reason)
       expect(error.partial?.text).toBe("Partial answer")
-      // The stream failed before it finished, so there is no finish to report.
-      expect(error.partial?.finish).toBeUndefined()
     }),
   )
 
@@ -68,9 +66,8 @@ describe("AIError.partial", () => {
         })
         .pipe(Effect.flip)
 
-      expect(error.details.kind).toBe("output-limit")
+      expect(error.details).toMatchObject({ kind: "incomplete", finish: { reason: "length" } })
       expect(error.partial?.text).toBe("Thinking about the answer")
-      expect(error.partial?.finish?.reason).toBe("length")
     }),
   )
 
@@ -109,7 +106,7 @@ describe("AIError.partial", () => {
 test("AIError encodes and decodes its partial", () => {
   const error = new AIError({
     reason: new ProviderInternalError({ message: "Overloaded" }),
-    partial: { text: "Partial answer", finish: { reason: "length" } },
+    partial: { text: "Partial answer", refusal: "No." },
   })
   const json = Schema.encodeSync(Schema.toCodecJson(AIError))(error)
   expect(Schema.decodeUnknownSync(Schema.toCodecJson(AIError))(json).partial).toEqual(error.partial)

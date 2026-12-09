@@ -2,7 +2,7 @@ import { Schema } from "effect"
 import { NonNegativeInt } from "@opencode/schema"
 import { Tool } from "@opencode/schema/tool"
 import { ProviderID, RouteID } from "./ids.js"
-import { PartialResponse } from "./finish.js"
+import { FinishDetails, PartialResponse } from "./finish.js"
 import { awsErrorType, providerCodes } from "../utils/provider-codes.js"
 
 export const ProviderFailureClassification = Schema.Literals([
@@ -146,20 +146,14 @@ export class TimeoutError extends Schema.TaggedError<TimeoutError>("AI.Error.Tim
 }) {}
 
 /**
- * A call that returns only a value got no complete answer: the model stopped at its output limit, a content filter, a
- * refusal, a tool call, or for a reason the provider didn't say. `ai.text`, `ai.object` and media calls that must
- * return a complete result fail with it; `AIError.partial` holds what arrived. `raw` and `detail` are the provider's
- * finish reason and explanation.
+ * A call that returns only a value got no complete answer: the model finished with anything but `stop`. `ai.text`,
+ * `ai.object` and media calls that must return a complete result fail with it; `finish` says how the model stopped
+ * and `AIError.partial` holds what arrived.
  */
-export class IncompleteAnswerError extends Schema.TaggedError<IncompleteAnswerError>("AI.Error.IncompleteAnswer")(
-  "IncompleteAnswer",
-  {
-    ...ReasonFields,
-    stop: Schema.Literals(["output-limit", "content-filter", "refusal", "tool-calls", "unknown-finish"]),
-    raw: Schema.optional(Schema.String),
-    detail: Schema.optional(Schema.String),
-  },
-) {}
+export class IncompleteError extends Schema.TaggedError<IncompleteError>("AI.Error.Incomplete")("Incomplete", {
+  ...ReasonFields,
+  finish: FinishDetails,
+}) {}
 
 /** A `schema` answer that couldn't be read: the model didn't call the answer tool (`missing`), or its input doesn't decode (`decode`). */
 export class StructuredOutputError extends Schema.TaggedError<StructuredOutputError>("AI.Error.StructuredOutput")(
@@ -192,7 +186,7 @@ export const AIErrorReason = Schema.Union([
   InvalidProviderOutputError,
   UnknownProviderError,
   TimeoutError,
-  IncompleteAnswerError,
+  IncompleteError,
   StructuredOutputError,
   JobIncompleteError,
 ]).pipe(Schema.toTaggedUnion("_tag"))
@@ -204,14 +198,6 @@ interface ProviderReport {
   readonly status?: number
   /** The provider's error code from the response body or `x-amzn-errortype`, such as `"model_not_found"`. */
   readonly code?: string
-}
-
-/** How the model stopped, for a call that needed a complete answer. */
-interface Stop {
-  /** The provider's finish reason, such as `"max_tokens"`. */
-  readonly raw?: string
-  /** The provider's explanation, such as why a content filter stopped the answer. */
-  readonly detail?: string
 }
 
 interface RetryAfter {
@@ -228,12 +214,10 @@ interface RetryAfter {
  *   attachments than the provider allows.
  * - `invalid-reasoning`: the provider rejected reasoning state sent back to it, such as a thinking signature.
  * - `invalid-request`: the provider rejected the request as sent, such as an unknown model or a bad parameter.
- * - `auth`: missing, invalid or unauthorized credentials. `content-filter`: blocked by the provider's content policy,
- *   or a filter stopped an answer a call needed complete.
- * - A call that needs a complete answer (`ai.text`, `ai.object`, media) got none; `AIError.partial` holds what arrived:
- *   `output-limit` (the output token limit), `refusal` (the provider flagged a refusal), `tool-calls` (the model called
- *   a tool instead), `unknown-finish` (the provider didn't say why it stopped), or `structured-output` (a `schema`
- *   answer was `missing` or doesn't `decode`).
+ * - `auth`: missing, invalid or unauthorized credentials. `content-filter`: blocked by the provider's content policy.
+ * - `incomplete`: a call that needs a complete answer (`ai.text`, `ai.object`, media) got none; `finish` says how the
+ *   model stopped and `partial` holds what arrived. `structured-output`: a `schema` answer was `missing` or doesn't
+ *   `decode`.
  * - `provider`: the provider failed: a server error, an overload, a stream that ended early or an unrecognized error.
  *   Sending again may work.
  * - `invalid-output`: the provider answered with output that doesn't decode; sending again won't fix it.
@@ -251,8 +235,8 @@ export type AIErrorDetails =
   | ({ readonly kind: "invalid-reasoning" } & ProviderReport)
   | ({ readonly kind: "invalid-request"; readonly parameter?: string } & ProviderReport)
   | ({ readonly kind: "auth" } & ProviderReport)
-  | ({ readonly kind: "content-filter" } & ProviderReport & Stop)
-  | ({ readonly kind: "output-limit" | "refusal" | "tool-calls" | "unknown-finish" } & Stop)
+  | ({ readonly kind: "content-filter" } & ProviderReport)
+  | { readonly kind: "incomplete"; readonly finish: FinishDetails; readonly partial: PartialResponse }
   | { readonly kind: "structured-output"; readonly problem: "missing" | "decode" }
   | ({ readonly kind: "provider" } & ProviderReport & RetryAfter)
   | ({ readonly kind: "invalid-output"; readonly route?: string } & ProviderReport)
@@ -354,11 +338,8 @@ export class AIError extends Schema.TaggedError<AIError>()("AI.Error", {
         return { kind: "network", code: this.code }
       case "UnsupportedOperation":
         return { kind: "unsupported", operation: reason.operation }
-      case "IncompleteAnswer": {
-        const stop = { raw: reason.raw, detail: reason.detail }
-        if (reason.stop === "content-filter") return { kind: "content-filter", ...report, ...stop }
-        return { kind: reason.stop, ...stop }
-      }
+      case "Incomplete":
+        return { kind: "incomplete", finish: reason.finish, partial: this.partial ?? { text: "" } }
       case "StructuredOutput":
         return { kind: "structured-output", problem: reason.problem }
       case "JobIncomplete":
@@ -405,7 +386,7 @@ export class AIError extends Schema.TaggedError<AIError>()("AI.Error", {
       case "InvalidRequest":
       case "UnsupportedOperation":
       case "Timeout":
-      case "IncompleteAnswer":
+      case "Incomplete":
       case "StructuredOutput":
       case "JobIncomplete":
         return false

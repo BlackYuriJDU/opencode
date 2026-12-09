@@ -53,7 +53,7 @@ describe("media calls fail on a cut-off or incomplete answer", () => {
     {
       modality: "speech",
       body: document(spoken, "MAX_TOKENS"),
-      expected: { reason: "IncompleteAnswer", kind: "output-limit", partial: undefined },
+      expected: { reason: "Incomplete", kind: "incomplete", partial: "" },
     },
     {
       modality: "speech",
@@ -69,7 +69,7 @@ describe("media calls fail on a cut-off or incomplete answer", () => {
     {
       modality: "transcription",
       body: document(heard, "MAX_TOKENS"),
-      expected: { reason: "IncompleteAnswer", kind: "output-limit", partial: "Hello" },
+      expected: { reason: "Incomplete", kind: "incomplete", partial: "Hello" },
     },
     {
       modality: "transcription",

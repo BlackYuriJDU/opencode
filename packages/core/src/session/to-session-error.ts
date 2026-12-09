@@ -1,4 +1,4 @@
-import { AIError, ToolFailure, type IncompleteAnswerError } from "@opencode/ai/effect"
+import { AIError, ToolFailure, type FinishReason } from "@opencode/ai/effect"
 import { Tool } from "@opencode/schema/tool"
 import { GoRefusal } from "@opencode/schema/go-refusal"
 import { SessionError } from "@opencode/schema/session-error"
@@ -83,8 +83,8 @@ export function toSessionError(cause: unknown): SessionError.Error {
       case "Timeout":
         return providerError("provider.timeout", cause.reason)
       // Only calls that need a complete answer (`ai.text`, `ai.object`, media) fail these ways; sessions use `generate`.
-      case "IncompleteAnswer":
-        return providerError(incompleteAnswerType[cause.reason.stop], cause.reason)
+      case "Incomplete":
+        return providerError(incompleteType[cause.reason.finish.reason], cause.reason)
       case "StructuredOutput":
         return providerError("provider.invalid-output", cause.reason)
       // Only media job results fail this way, and sessions don't read them.
@@ -126,13 +126,14 @@ export function toSessionError(cause: unknown): SessionError.Error {
   return { type: "unknown", message: cause instanceof Error ? cause.message : String(cause) }
 }
 
-const incompleteAnswerType = {
-  "output-limit": "output-limit",
+const incompleteType = {
+  length: "output-limit",
   "content-filter": "provider.content-filter",
   refusal: "provider.refusal",
   "tool-calls": "provider.invalid-output",
-  "unknown-finish": "provider.invalid-output",
-} satisfies Record<IncompleteAnswerError["stop"], string>
+  unknown: "provider.invalid-output",
+  stop: "provider.invalid-output",
+} satisfies Record<FinishReason, string>
 
 export function contentFilterError(summary: string, detail: string | undefined): SessionError.Error {
   return { type: "provider.content-filter", message: detail ? `${summary}: ${detail}` : summary }

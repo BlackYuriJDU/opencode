@@ -359,7 +359,7 @@ const providerFailure = {
   UnknownProvider: "provider",
   Timeout: "provider",
   // `runText` calls `generate`, not `ai.text` or `ai.object`, so it never sees these.
-  IncompleteAnswer: "provider",
+  Incomplete: "provider",
   StructuredOutput: "provider",
   JobIncomplete: "provider",
 } satisfies Record<Exclude<AIError["reason"]["_tag"], "UnsupportedOperation">, typeof ProviderFailure.Type>

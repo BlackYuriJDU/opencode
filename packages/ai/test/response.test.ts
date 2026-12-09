@@ -107,7 +107,7 @@ describe("LLMResponse reducer", () => {
     ResponseFold.reduce(state, StreamEvent.textDelta({ id: "t1", text: "b" }))
 
     expect(response?.events).toHaveLength(3)
-    expect(partial).toEqual({ text: "a", finish: { reason: "stop" } })
+    expect(partial).toEqual({ text: "a" })
     expect(ResponseFold.empty().events).not.toBe(ResponseFold.empty().events)
   })
 

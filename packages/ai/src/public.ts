@@ -77,7 +77,7 @@ export {
   RateLimitError,
   QuotaExceededError,
   ContentPolicyError,
-  IncompleteAnswerError,
+  IncompleteError,
   StructuredOutputError,
   ProviderInternalError,
   TransportType,

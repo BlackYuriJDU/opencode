@@ -5,7 +5,7 @@ import { Framing } from "../../route/framing.js"
 import type { MediaProtocol } from "../../route/media-protocol.js"
 import {
   AIError,
-  IncompleteAnswerError,
+  IncompleteError,
   ContentPolicyError,
   ProviderID,
   Usage,
@@ -136,13 +136,12 @@ export const stopped = (name: string, chunk: Chunk, frame: string, partial: stri
     })
   if (finishReason === "MAX_TOKENS")
     return new AIError({
-      reason: new IncompleteAnswerError({
+      reason: new IncompleteError({
         message: `${name} stopped at its output token limit (${finishReason})`,
         body: frame,
-        stop: "output-limit",
-        raw: finishReason,
+        finish: { reason: "length", raw: finishReason },
       }),
-      partial: partial === "" ? undefined : { text: partial },
+      partial: { text: partial },
     })
   return undefined
 }

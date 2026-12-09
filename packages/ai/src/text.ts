@@ -13,9 +13,8 @@ import {
 } from "./route/client.js"
 import {
   InvalidRequestError,
-  IncompleteAnswerError,
+  IncompleteError,
   StructuredOutputError,
-  type FinishReason,
   mergeGeneration,
   AIError,
   StreamEvent,
@@ -475,7 +474,7 @@ const decodeObject = (output: Tool, response: TextResponse) => {
   const unreadable = (problem: "missing" | "decode", message: string, cause?: unknown) =>
     new AIError({
       reason: new StructuredOutputError({ message, problem, cause }),
-      partial: ResponseFold.partialOf(answered.message, answered.finish),
+      partial: ResponseFold.partialOf(answered.message),
     })
   // A cut-off, filtered or refused answer arrives with truncated or no input, so a decode error would hide why.
   const reason = response.finish.reason
@@ -493,30 +492,15 @@ const decodeObject = (output: Tool, response: TextResponse) => {
 const incompleteAnswer = (response: TextResponse) => {
   const finish = response.finish
   if (finish.reason === "stop") return undefined
-  const stop = {
-    length: "output-limit",
-    "content-filter": "content-filter",
-    refusal: "refusal",
-    "tool-calls": "tool-calls",
-    unknown: "unknown-finish",
-  } as const satisfies Record<Exclude<FinishReason, "stop">, IncompleteAnswerError["stop"]>
-  const refusal = Message.refusal(response.message)
+  const partial = ResponseFold.partialOf(response.message)
   const message = {
     length: "The model stopped at its output limit before finishing",
     "content-filter": `A content filter stopped the model before it finished${finish.detail ? `: ${finish.detail}` : ""}`,
-    refusal: `The model refused${refusal ? `: ${refusal}` : finish.detail ? `: ${finish.detail}` : ""}`,
+    refusal: `The model refused${partial.refusal ? `: ${partial.refusal}` : finish.detail ? `: ${finish.detail}` : ""}`,
     "tool-calls": "The model called a tool instead of answering",
     unknown: `The model stopped without saying why${finish.raw ? ` (${finish.raw})` : ""}`,
   }[finish.reason]
-  return new AIError({
-    reason: new IncompleteAnswerError({
-      message,
-      stop: stop[finish.reason],
-      raw: finish.raw,
-      detail: finish.detail,
-    }),
-    partial: ResponseFold.partialOf(response.message, finish),
-  })
+  return new AIError({ reason: new IncompleteError({ message, finish }), partial })
 }
 
 /** Normalize text request input into a plain `LLMRequest`, with `prompt` turned into the one user message. */

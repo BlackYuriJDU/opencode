@@ -15,7 +15,7 @@ const provider = openai({ apiKey: process.env.OPENAI_API_KEY })
 
 const input = { model: provider.model("gpt-4o-mini"), prompt: "Say hello." }
 console.log(await ai.text(input)) // just the answer's text
-// ai.text throws an AIError (details.kind such as "output-limit" or "refusal", error.partial) unless the answer is complete
+// ai.text throws an AIError (details.kind "incomplete", with finish and partial) unless the answer is complete
 const response = await ai.generate(input) // { message, usage?, finish }
 console.log(Message.text(response.message), response.usage?.totalTokens, response.finish.reason)
 // also Message.reasoning(response.message), Message.toolCalls(response.message)
@@ -215,16 +215,16 @@ Cancelling is separate: a Promise call rejects with `signal.reason`, and an Effe
   `length`, `content-filter`, `refusal` or `unknown`. They fail only when the call itself failed, or when `schema`
   was set and no object came back.
 - `text`, `object` and media calls return a value only for a complete answer. `text` returns the answer for `stop`,
-  even when it's `""`; any other stop fails with `output-limit`, `content-filter`, `refusal`, `tool-calls` or
-  `unknown-finish`, and `object` also fails with `structured-output` when the answer is missing or doesn't decode.
-  `error.partial` holds what arrived as plain data: `{ text, refusal?, finish? }`, the `PartialResponse` schema, and
-  `AIError` encodes it.
+  even when it's `""`; any other stop fails with `{ kind: "incomplete", finish, partial }`, where `finish` is the same
+  `FinishDetails` as above and `partial` is what arrived (`{ text, refusal? }`, the `PartialResponse` schema, which
+  `AIError` encodes). `object` also fails with `structured-output` when the answer is missing or doesn't decode.
 
 ```ts
 try {
   console.log(await ai.text({ model, prompt: "Summarize this.", maxTokens: 100 }))
 } catch (error) {
-  if (error instanceof AIError && error.details.kind === "output-limit") console.log(error.partial?.text) // the answer so far
+  if (error instanceof AIError && error.details.kind === "incomplete" && error.details.finish.reason === "length")
+    console.log(error.details.partial.text) // the answer so far
 }
 ```
 
@@ -258,28 +258,25 @@ try {
 }
 ```
 
-| `kind`              | Meaning                                                                                | Fields                            |
-| ------------------- | -------------------------------------------------------------------------------------- | --------------------------------- |
-| `rate-limit`        | Throttled; send again later                                                            | `status`, `code`, `retryAfterMs`  |
-| `quota-exceeded`    | Out of credits or plan limits; waiting rarely helps                                    | `status`, `code`, `retryAfterMs`  |
-| `context-overflow`  | The request is longer than the model's context window                                  | `status`, `code`                  |
-| `payload-too-large` | The request body is over the provider's size limit                                     | `status`, `code`                  |
-| `media-limit`       | The request carries more images, PDFs, audio or video than the provider allows         | `status`, `code`                  |
-| `invalid-reasoning` | The provider rejected reasoning state sent back to it, such as a thinking signature    | `status`, `code`                  |
-| `invalid-request`   | The provider rejected the request as sent, such as an unknown model or a bad parameter | `status`, `code`, `parameter`     |
-| `auth`              | Missing, invalid or unauthorized credentials                                           | `status`, `code`                  |
-| `content-filter`    | Blocked by the provider's content policy, or a filter stopped an answer `text` needed  | `status`, `code`, `raw`, `detail` |
-| `output-limit`      | The output token limit cut off an answer `text`, `object` or a media call needed       | `raw`, `detail`                   |
-| `refusal`           | The provider flagged the answer as a refusal; its text is `partial.refusal`            | `raw`, `detail`                   |
-| `tool-calls`        | The model called a tool where `text` needed an answer                                  | `raw`                             |
-| `unknown-finish`    | The model stopped without saying why, where `text` needed an answer                    | `raw`                             |
-| `structured-output` | A `schema` answer is `missing` or doesn't `decode`                                     | `problem`                         |
-| `provider`          | A server error, an overload, a stream that ended early or an unknown failure           | `status`, `code`, `retryAfterMs`  |
-| `invalid-output`    | The provider's output doesn't decode; sending again won't help                         | `status`, `code`, `route`         |
-| `timeout`           | A deadline elapsed: the `headers`, `chunk` or `total` HTTP limit, or a job's `poll`    | `scope`, `timeoutMs`              |
-| `network`           | The connection failed                                                                  | `code`, such as `"ECONNRESET"`    |
-| `unsupported`       | The model's route does not implement the operation; detected before any request        | `operation`                       |
-| `job-incomplete`    | `result` read a queued job that is still running, or was cancelled or expired          | `state`, `jobId`                  |
+| `kind`              | Meaning                                                                                | Fields                           |
+| ------------------- | -------------------------------------------------------------------------------------- | -------------------------------- |
+| `rate-limit`        | Throttled; send again later                                                            | `status`, `code`, `retryAfterMs` |
+| `quota-exceeded`    | Out of credits or plan limits; waiting rarely helps                                    | `status`, `code`, `retryAfterMs` |
+| `context-overflow`  | The request is longer than the model's context window                                  | `status`, `code`                 |
+| `payload-too-large` | The request body is over the provider's size limit                                     | `status`, `code`                 |
+| `media-limit`       | The request carries more images, PDFs, audio or video than the provider allows         | `status`, `code`                 |
+| `invalid-reasoning` | The provider rejected reasoning state sent back to it, such as a thinking signature    | `status`, `code`                 |
+| `invalid-request`   | The provider rejected the request as sent, such as an unknown model or a bad parameter | `status`, `code`, `parameter`    |
+| `auth`              | Missing, invalid or unauthorized credentials                                           | `status`, `code`                 |
+| `content-filter`    | Blocked by the provider's content policy                                               | `status`, `code`                 |
+| `incomplete`        | `text`, `object` or a media call got no complete answer                                | `finish`, `partial`              |
+| `structured-output` | A `schema` answer is `missing` or doesn't `decode`                                     | `problem`                        |
+| `provider`          | A server error, an overload, a stream that ended early or an unknown failure           | `status`, `code`, `retryAfterMs` |
+| `invalid-output`    | The provider's output doesn't decode; sending again won't help                         | `status`, `code`, `route`        |
+| `timeout`           | A deadline elapsed: the `headers`, `chunk` or `total` HTTP limit, or a job's `poll`    | `scope`, `timeoutMs`             |
+| `network`           | The connection failed                                                                  | `code`, such as `"ECONNRESET"`   |
+| `unsupported`       | The model's route does not implement the operation; detected before any request        | `operation`                      |
+| `job-incomplete`    | `result` read a queued job that is still running, or was cancelled or expired          | `state`, `jobId`                 |
 
 `status` is absent when the provider reported the failure mid-stream rather than in a failed response. `error.status`,
 `error.code` and `error.retryAfterMs` read the same values without narrowing. `error.message` is the provider's or

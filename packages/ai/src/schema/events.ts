@@ -727,16 +727,12 @@ export namespace ResponseFold {
 
   /** Output that arrived before a failure, or `undefined` if only `step-start` did. */
   export const partial = (state: State): PartialResponse | undefined =>
-    state.events.every((event) => event.type === "step-start") ? undefined : partialOf(state.message, state.finish)
+    state.events.every((event) => event.type === "step-start") ? undefined : partialOf(state.message)
 
-  /** The serializable part of a response for `AIError.partial`: its answer text, refusal text and finish. */
-  export const partialOf = (message: AssistantMessage, finish: FinishDetails | undefined): PartialResponse => {
+  /** The serializable part of a response for `AIError.partial`: its answer text and refusal text. */
+  export const partialOf = (message: AssistantMessage): PartialResponse => {
     const refusal = Message.refusal(message)
-    return {
-      text: Message.text(message),
-      ...(refusal === "" ? {} : { refusal }),
-      ...(finish === undefined ? {} : { finish }),
-    }
+    return refusal === "" ? { text: Message.text(message) } : { text: Message.text(message), refusal }
   }
 }
 

@@ -14,13 +14,11 @@ export const FinishDetails = Schema.Struct({
 export type FinishDetails = Schema.Schema.Type<typeof FinishDetails>
 
 /**
- * What arrived before a call failed, on `AIError.partial`: the answer's `text` so far, the provider's `refusal`
- * text if it refused, and `finish` when the model finished but the call still failed. Absent `finish` means the
- * call failed mid-stream.
+ * What arrived before a call failed, on `AIError.partial`: the answer's `text` so far, and the provider's `refusal`
+ * text if it refused. How the model stopped, when it did, is the `incomplete` error's `finish`.
  */
 export const PartialResponse = Schema.Struct({
   text: Schema.String,
   refusal: Schema.optional(Schema.String),
-  finish: Schema.optional(FinishDetails),
 }).annotate({ identifier: "AI.PartialResponse" })
 export type PartialResponse = Schema.Schema.Type<typeof PartialResponse>
