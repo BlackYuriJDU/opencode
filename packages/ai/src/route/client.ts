@@ -4,7 +4,7 @@ import { Api } from "../api.js"
 import { resolve } from "./credential.js"
 import { Endpoint } from "./endpoint.js"
 import { RequestExecutor } from "./executor.js"
-import type { HttpMiddleware, TransportRuntime, WebSocketChannelExecutor } from "./transport/index.js"
+import type { HttpMiddleware, OnPayload, TransportRuntime, WebSocketChannelExecutor } from "./transport/index.js"
 import { applyCachePolicy } from "../cache-policy.js"
 import { costFacts, estimateCost } from "../cost.js"
 import { applyEffortUpdates } from "../effort-updates.js"
@@ -47,6 +47,11 @@ export interface TextOperations {
 export interface StreamOptions {
   readonly http?: HttpMiddleware
   readonly webSocket?: WebSocketChannelExecutor
+  /**
+   * Sees the provider payload right before it is sent, with the request's model; return a value to send it instead.
+   * An adapter's payload is whatever it reports.
+   */
+  readonly onPayload?: OnPayload
 }
 
 export interface StreamMethod {
@@ -383,7 +388,9 @@ export const compile = Effect.fn("LLM.compile")(function* (request: LLMRequest, 
     )
   const resolved = prepareRequest(yield* requireBaseURL(request))
   const api = internal(resolved.model.api)
-  const body = yield* api.protocol.body.from(resolved)
+  const built = yield* api.protocol.body.from(resolved)
+  const onPayload = api.transport.reportsPayload ? undefined : options?.onPayload
+  const body = onPayload === undefined ? built : (onPayload(built, resolved.model) ?? built)
   const prepared = yield* prepareTransport(api, body, resolved, options)
   return { request: resolved, api, body, prepared }
 })

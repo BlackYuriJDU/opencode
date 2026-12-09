@@ -52,7 +52,7 @@
       }
     },
     {
-      "files": ["packages/ai/src/route/executor.ts"],
+      "files": ["packages/ai/src/route/executor.ts", "packages/ai/src/adapter.ts"],
       "rules": {
         "no-restricted-imports": "off"
       }

@@ -252,6 +252,10 @@ headers.
 
 Today `invalid-reasoning` covers one message, Anthropic's ``Invalid `signature` in `thinking` block``.
 
+`AIError.fromHttp({ status, url, headers, body, data, message, cause })` classifies a failure the same way, for adapters
+and bridges that get the response themselves. Every field is optional; `status` is absent for a failure reported
+mid-stream.
+
 ### Raw provider events
 
 Set `includeRaw: true` on a request to also receive every provider frame as `{ type: "raw", data }`, in order and
@@ -2013,18 +2017,33 @@ const local = Provider.make({
 const text = await ai.text({ model: local({ apiKey: false }).model("llama-3.3-70b"), prompt: "Hello" })
 ```
 
-`Api.make({ name, kind: "language", stream })` defines an API from one function. From `@opencode/ai`, `stream` is an async generator of `StreamEvent`s ending in a `finish`, given a `fetch` that sends through the request executor (timeout, TLS and middleware applied) and an abort `signal`; a thrown `AIError` fails the call as is. From `@opencode/ai/effect`, `stream` returns a `Stream` and gets an Effect `execute`.
+`Adapter.make({ name, kind: "language", stream })` defines a language API from one function, for a client or SDK the
+package doesn't speak natively. A provider serves it like a built-in API, `with` included. `stream` gets the request
+already normalized: tool namespaces flattened (definitions, past calls and results, a forced choice), chronological
+system messages turned into `<system-update>` user text in place, tool updates folded into `request.tools`, and tool
+schemas as given. From `@opencode/ai` it is an async generator of `StreamEvent`s ending in a `finish`; its context has:
+
+- `fetch` sends one request through the client: timeout, TLS and middleware applied, and a failed response throws its
+  `AIError`.
+- `wrap(fetch)` applies only the caller's middleware around a `fetch` of the adapter's own, for SDKs whose `fetch` is
+  fixed when they are created.
+- `payload(value)` reports what the adapter is about to send and returns what to send, so a caller's `onPayload` sees it.
+- `signal` aborts when the call is interrupted, and `apiKey` is the request's key.
+
+A thrown `AIError` fails the call as is. `StreamEvent.toolCallText` builds a tool call from JSON text, and
+`Media.fromToolFile` reads a tool-result file as an asset. From `@opencode/ai/effect`, `stream` returns a `Stream`
+and sends HTTP with the `HttpClient` in context, which goes through the client the same way.
 
 ```ts
-import { ai, Api, Provider, StreamEvent } from "@opencode/ai"
+import { Adapter, ai, Provider, StreamEvent } from "@opencode/ai"
 
-const echo = Api.make({
+const echo = Adapter.make({
   name: "echo",
   kind: "language",
-  async *stream(request, model, { fetch }) {
+  async *stream(request, { fetch, payload }) {
     const response = await fetch("https://echo.example/v1/answer", {
       method: "POST",
-      body: JSON.stringify({ model: model.id, messages: request.messages }),
+      body: JSON.stringify(payload({ model: request.model.id, messages: request.messages })),
     })
     yield StreamEvent.textDelta({ id: "text-0", text: await response.text() })
     yield StreamEvent.finish({ reason: "stop" })
@@ -2033,6 +2052,13 @@ const echo = Api.make({
 
 const custom = Provider.make({ id: "custom", apis: { language: echo } })
 await ai.text({ model: custom().model("v1"), prompt: "hi" })
+```
+
+Every call takes `onPayload(payload, model)`, which runs right before the request is sent with the provider payload,
+built-in API or adapter. Return a value to send it instead:
+
+```ts
+await ai.text({ model, prompt: "hi" }, { onPayload: (payload) => ({ ...(payload as object), user: "u-123" }) })
 ```
 
 ## Effect

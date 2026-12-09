@@ -1,6 +1,7 @@
 import { describe, expect } from "bun:test"
 import { Effect, Stream } from "effect"
-import { HttpClientRequest } from "effect/http"
+import { HttpClient, HttpClientRequest } from "effect/http"
+import { Adapter } from "../src/effect-adapter.js"
 import { Api } from "../src/api.js"
 import { ai, LanguageModel, StreamEvent } from "../src/effect.js"
 import { OpenAIChat } from "../src/protocols/openai-chat.js"
@@ -132,15 +133,15 @@ describe("Api variants", () => {
   )
 })
 
-describe("Api.make", () => {
-  const echo = Api.make({
+describe("Adapter.make", () => {
+  const echo = Adapter.make({
     name: "echo",
     kind: "language",
-    stream: (request, model) =>
+    stream: (request) =>
       Stream.make(
         StreamEvent.textDelta({
           id: "text-0",
-          text: `${model.id}:${request.messages.length}`,
+          text: `${request.model.id}:${request.messages.length}`,
         }),
         StreamEvent.finish({ reason: "stop" }),
       ),
@@ -160,20 +161,19 @@ describe("Api.make", () => {
     }),
   )
 
-  it.effect("sends the function's HTTP through the executor with the caller's middleware", () =>
+  it.effect("sends the HttpClient's requests through the executor with the caller's middleware", () =>
     Effect.gen(function* () {
       const calls: Array<Call> = []
       const fetching = LanguageModel.make({
         id: "m",
         provider: "local",
-        api: Api.make({
+        api: Adapter.make({
           name: "fetching",
           kind: "language",
-          stream: (_request, _model, options) =>
+          stream: () =>
             Stream.unwrap(
-              options.execute(HttpClientRequest.get("https://custom.test/v1/answer")).pipe(
+              HttpClient.get("https://custom.test/v1/answer").pipe(
                 Effect.flatMap((response) => response.text),
-                Effect.orDie,
                 Effect.map((text) =>
                   Stream.make(StreamEvent.textDelta({ id: "text-0", text }), StreamEvent.finish({ reason: "stop" })),
                 ),
@@ -200,7 +200,7 @@ describe("Api.make", () => {
     }),
   )
 
-  it.effect("compiles with the API's name and the whole request as body", () =>
+  it.effect("compiles with the API's name and the normalized request as body", () =>
     Effect.gen(function* () {
       const compiled = yield* compileRequest(ai.request({ model, prompt: "hi" }))
       expect(compiled.api).toBe("echo")
@@ -215,7 +215,7 @@ describe("Api.make", () => {
       const unfinished = LanguageModel.make({
         id: "m",
         provider: "local",
-        api: Api.make({
+        api: Adapter.make({
           name: "unfinished",
           kind: "language",
           stream: () => Stream.make(StreamEvent.textDelta({ id: "t", text: "x" })),

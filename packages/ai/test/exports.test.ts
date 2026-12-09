@@ -91,10 +91,11 @@ describe("public exports", () => {
     const effect = await import("@opencode/ai/effect")
     expect(promise.Provider).toBe(Provider)
     expect(effect.Provider).toBe(Provider)
-    expect(Object.keys(promise.Api).filter((name) => name !== "Api")).toEqual(["make"])
-    expect(Object.keys(effect.Api).filter((name) => name !== "Api")).toEqual(["make"])
-    expect(effect.Api.make).toBe(Api.make)
-    expect(promise.Api.make).not.toBe(Api.make)
+    expect(Object.keys(promise.Adapter).filter((name) => name !== "Adapter")).toEqual(["make"])
+    expect(Object.keys(effect.Adapter).filter((name) => name !== "Adapter")).toEqual(["make"])
+    expect(promise.Adapter.make).not.toBe(effect.Adapter.make)
+    expect("Api" in promise).toBe(false)
+    expect("Api" in effect).toBe(false)
   })
 
   test("apis entry exposes each wire API under its name", async () => {
@@ -145,7 +146,6 @@ describe("public exports", () => {
 
   test("internal exposes API authoring", () => {
     expect(Api.http).toBeFunction()
-    expect(Api.make).toBeFunction()
     expect(Provider.make).toBeFunction()
     expect(WebSocketTransport.makeDirect).toBeFunction()
   })

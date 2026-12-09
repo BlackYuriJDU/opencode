@@ -4,6 +4,8 @@ import { Tool } from "@opencode/schema/tool"
 import { ProviderID, RouteID } from "./ids.js"
 import type { TextResponse } from "./events.js"
 import { awsErrorType, providerCodes } from "../utils/provider-codes.js"
+import { providerErrorMessage } from "../provider-error.js"
+import { httpFailure } from "../route/executor.js"
 
 export const ProviderFailureClassification = Schema.Literals([
   "context-overflow",
@@ -247,6 +249,32 @@ export class AIError extends Schema.TaggedError<AIError>()("AI.Error", {
   constructor(props: Pick<AIError, "reason" | "partial">) {
     super({ reason: props.reason })
     this.partial = props.partial
+  }
+
+  /**
+   * Classifies a failed provider response the way built-in APIs do: by status, rate-limit and `retry-after` headers,
+   * and the error in the body (`data` when it was already parsed). Without a status, the body and message decide.
+   */
+  static fromHttp(input: {
+    readonly status?: number
+    readonly url?: string
+    readonly headers?: Record<string, string>
+    readonly body?: string
+    readonly data?: unknown
+    readonly message?: string
+    readonly cause?: unknown
+  }): AIError {
+    const fallback =
+      input.status === undefined ? "Provider request failed" : `Provider request failed with HTTP ${input.status}`
+    return httpFailure({
+      message: input.message ?? providerErrorMessage(input.body?.trim() ?? "") ?? fallback,
+      url: input.url,
+      status: input.status,
+      data: input.data,
+      responseHeaders: input.headers,
+      responseBody: input.body,
+      cause: input.cause,
+    })
   }
 
   override get message(): string {

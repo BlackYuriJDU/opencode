@@ -1,5 +1,4 @@
-import { Effect, Schema, Stream } from "effect"
-import type { HttpClientRequest, HttpClientResponse } from "effect/http"
+import { Effect } from "effect"
 import type { DecisionModelCompatibility, DecisionOptions, DecisionRequest } from "./decision.js"
 import type { EmbeddingOptions, EmbeddingRequest } from "./embedding.js"
 import type { Model } from "./model.js"
@@ -8,24 +7,20 @@ import type { CompactionOperations } from "./route/client.js"
 import type { DecisionRoute } from "./route/decision.js"
 import type { EmbeddingRoute } from "./route/embedding.js"
 import type { BaseURL, EndpointPart } from "./route/endpoint.js"
-import { RequestExecutor } from "./route/executor.js"
 import type { Framing } from "./route/framing.js"
 import type { MediaProtocol } from "./route/media-protocol.js"
 import type { MediaRoute } from "./route/media.js"
-import { Protocol } from "./route/protocol.js"
+import type { Protocol } from "./route/protocol.js"
 import { HttpTransport } from "./route/transport/http.js"
-import type { HttpMiddleware, Transport } from "./route/transport/index.js"
+import type { Transport } from "./route/transport/index.js"
 import {
   mergeCapabilities,
   mergeRequestOptions,
-  type AIError,
   type Capabilities,
-  type LanguageModel,
   type LanguageModelCompatibility,
   type LLMRequest,
   type NativeOptions,
   type RequestOptions,
-  type StreamEvent,
 } from "./schema/index.js"
 
 export type { BaseURL } from "./route/endpoint.js"
@@ -308,24 +303,6 @@ export interface Embedding<Name extends string = string, Options extends Embeddi
   readonly with: <Next extends EmbeddingOptions = Options>(patch: EmbeddingPatch) => Embedding<Name, Next>
 }
 
-export type StreamFunction = (
-  request: LLMRequest,
-  model: LanguageModel,
-  options: CustomStreamOptions,
-) => Stream.Stream<StreamEvent, AIError>
-
-export interface CustomStreamOptions {
-  /**
-   * Sends one request through the request executor with the request's TLS, timeout and `fetch`, the caller's scoped
-   * middleware and executor-wide middleware applied. Every HTTP request the API makes goes through it.
-   */
-  readonly execute: (
-    request: HttpClientRequest.HttpClientRequest,
-  ) => Effect.Effect<HttpClientResponse.HttpClientResponse, AIError>
-  /** The caller's middleware composed with the request's `fetch`, which `execute` already applies. */
-  readonly http?: HttpMiddleware
-}
-
 // Lists of APIs erase the body type once an API is built.
 // oxlint-disable-next-line typescript-eslint/no-explicit-any
 export type Language = Http<string, any, any, any>
@@ -416,7 +393,7 @@ export function http(
 }
 
 // `with` copies `this`, so a spread variant keeps its own fields; each API's `with` is typed by its record.
-function withLanguage(this: Language, patch: LanguagePatch): Language {
+export function withLanguage(this: Language, patch: LanguagePatch): Language {
   return {
     ...this,
     ...patch,
@@ -467,65 +444,5 @@ export const baseURL = (value: Connection["baseURL"], modelID: string): BaseURL 
 /** Most values one request may carry for a model. */
 export const maxValues = (value: MaxValues | undefined, modelID: string) =>
   typeof value === "function" ? value(modelID) : value
-
-/** An API from one function that turns a request into events. */
-export const make = <const Name extends string>(input: {
-  readonly name: Name
-  readonly kind: "language"
-  readonly stream: StreamFunction
-}): Http<Name, undefined, unknown> => ({
-  name: input.name,
-  kind: input.kind,
-  protocol: customProtocol(input.name),
-  // The custom transport never sends to it; requests only need one set.
-  path: "/",
-  baseURL: `https://${encodeURIComponent(input.name)}.local`,
-  transport: customTransport(input.name, input.stream),
-  compact: undefined,
-  with: withLanguage as Http<Name, undefined, unknown>["with"],
-})
-
-// Wraps each event in a class instance so the text runtime decodes it as itself and never echoes it as a raw
-// provider frame; a custom API that wants raw events emits them.
-class Emitted {
-  constructor(readonly event: StreamEvent) {}
-}
-
-const EmittedEvent = Schema.declare((input: unknown): input is Emitted => input instanceof Emitted)
-
-const customProtocol = (name: string) =>
-  Protocol.make({
-    id: name,
-    // The request passes through whole: custom APIs read tool namespaces themselves and convert their own schemas.
-    namespaces: true,
-    sanitizer: "none",
-    body: {
-      from: (request: LLMRequest) => Effect.succeed<unknown>(request),
-    },
-    stream: {
-      event: EmittedEvent,
-      initial: () => undefined,
-      step: (state: undefined, frame: Emitted) => Effect.succeed([state, [frame.event]] as const),
-    },
-  })
-
-const customTransport = (
-  name: string,
-  stream: StreamFunction,
-): Transport<unknown, { readonly middleware?: HttpMiddleware }, Emitted> => ({
-  id: name,
-  prepare: (input) => Effect.succeed({ middleware: input.middleware }),
-  execute: (prepared, request, runtime) =>
-    Effect.succeed({
-      frames: stream(request, request.model, {
-        execute: (http) =>
-          RequestExecutor.withTimeout(
-            RequestExecutor.withTls(runtime.http.execute, request.http?.tls),
-            request.http?.timeout,
-          )(http, prepared.middleware),
-        http: prepared.middleware,
-      }).pipe(Stream.map((event) => new Emitted(event))),
-    }),
-})
 
 export * as Api from "./api.js"

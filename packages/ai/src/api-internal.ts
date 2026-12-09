@@ -49,7 +49,7 @@ export function internal<K extends Api.Kind>(api: Api.KindMap[K]["view"]): Api.K
 export function internal(api: Api.AnyApi): Api.Any {
   if (isShown(api)) return api[API_INTERNAL]
   if (isRecord(api)) return api
-  throw new Error(`The ${api.name} API was not built by Api.http or Api.make`)
+  throw new Error(`The ${api.name} API was not built by Api.http or Adapter.make`)
 }
 
 const isShown = (api: object): api is Shown => API_INTERNAL in api

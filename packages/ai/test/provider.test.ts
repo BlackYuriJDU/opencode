@@ -1,7 +1,7 @@
 import { internal } from "../src/api-internal.js"
 import { describe, expect } from "bun:test"
 import { ConfigProvider, Effect, Layer, Stream } from "effect"
-import { Api } from "../src/api.js"
+import { Adapter } from "../src/effect-adapter.js"
 import { AI, ai, AIError, LanguageModel, ProviderConfigurationError, UnsupportedOperationError } from "../src/effect.js"
 import { OpenAIChat } from "../src/protocols/openai-chat.js"
 import { OpenAIImages } from "../src/protocols/openai-images.js"
@@ -215,13 +215,13 @@ describe("cloud providers", () => {
   )
 })
 
-describe("Api.make on a provider", () => {
+describe("Adapter.make on a provider", () => {
   it.effect("streams a custom API's events", () =>
     Effect.gen(function* () {
       const echo = Provider.make({
         id: "echo",
         apis: {
-          language: Api.make({
+          language: Adapter.make({
             name: "echo",
             kind: "language",
             stream: () => Stream.make({ type: "finish", reason: "stop" } as const),

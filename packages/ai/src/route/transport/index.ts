@@ -3,7 +3,7 @@ import { Endpoint } from "../endpoint.js"
 import { Auth } from "../auth.js"
 import type { HttpMiddleware, Interface as RequestExecutorInterface } from "../executor.js"
 import type { WebSocketChannelExecutor } from "./websocket-channel.js"
-import type { AIError, HttpContext, LLMRequest } from "../../schema/index.js"
+import type { AIError, HttpContext, LanguageModel, LLMRequest } from "../../schema/index.js"
 
 export interface TransportRuntime {
   readonly http: RequestExecutorInterface
@@ -20,10 +20,16 @@ export interface TransportExecution<Frame> {
 
 export interface TransportExecuteOptions {
   readonly webSocket?: WebSocketChannelExecutor
+  readonly onPayload?: OnPayload
 }
+
+/** Sees each provider payload right before it is sent; a returned value replaces it. */
+export type OnPayload = (payload: unknown, model: LanguageModel) => unknown
 
 export interface Transport<Body, Prepared, Frame> {
   readonly id: string
+  /** Set when `execute` reports its payload to `onPayload` itself, as an adapter's transport does. */
+  readonly reportsPayload?: true
   readonly prepare: (input: TransportPrepareInput<Body>) => Effect.Effect<Prepared, AIError>
   readonly execute: (
     prepared: Prepared,

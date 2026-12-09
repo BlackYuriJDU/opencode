@@ -1,4 +1,5 @@
 import { Stream } from "effect"
+import { Adapter } from "../src/effect-adapter.js"
 import { Api } from "../src/api.js"
 import type { DecisionModel } from "../src/decision.js"
 import type { EmbeddingModel } from "../src/embedding.js"
@@ -16,14 +17,14 @@ const language: "language" = OpenAIChat.api.kind
 const name: "chat-completions" = OpenAIChat.api.name
 const configured: "chat-completions" = OpenAIChat.api.with({ baseURL: "https://example.test" }).name
 
-const custom = Api.make({ name: "custom", kind: "language", stream: () => Stream.empty })
+const custom = Adapter.make({ name: "custom", kind: "language", stream: () => Stream.empty })
 const customName: "custom" = custom.name
 
 // @ts-expect-error kind is one of the API kinds, not any string
-Api.make({ name: "bad", kind: "lang", stream: () => Stream.empty })
+Adapter.make({ name: "bad", kind: "lang", stream: () => Stream.empty })
 
 // @ts-expect-error a kind is required
-Api.make({ name: "bad", stream: () => Stream.empty })
+Adapter.make({ name: "bad", stream: () => Stream.empty })
 
 const both = {
   name: "both",
