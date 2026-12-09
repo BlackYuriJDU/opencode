@@ -21,7 +21,6 @@ import {
 import { ChatCompletions, Messages } from "@opencode/ai/apis"
 import { openai } from "@opencode/ai/providers/openai"
 import { TestLLM, compileRequest } from "@opencode/ai/testing"
-import { RequestExecutor } from "@opencode/ai/internal"
 import type { SessionHooks } from "@opencode/plugin/effect/session"
 import { Database } from "@opencode/core/database/database"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
@@ -7742,12 +7741,12 @@ describe("SessionRunnerLLM", () => {
       error: { type: "GoUsageLimitError", message: "Go usage limit exceeded" },
       metadata: { workspace: "wrk_go_limit", limitName: "5 hour" },
     })
-    const failure = RequestExecutor.httpFailure({
+    const failure = AIError.fromHttp({
       message: "Go usage limit exceeded",
       url: "https://opencode.ai/inference/go/openai/v1/chat/completions",
       status: 429,
-      responseHeaders: { "retry-after": "3600" },
-      responseBody: body,
+      headers: { "retry-after": "3600" },
+      body,
     })
     yield* s.llm.push(Stream.fail(failure))
 

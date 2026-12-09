@@ -1,5 +1,5 @@
 import { APICallError } from "@ai-sdk/provider"
-import type { LanguageModelV3, LanguageModelV3StreamPart } from "@ai-sdk/provider"
+import type { LanguageModelV3, LanguageModelV3CallOptions, LanguageModelV3StreamPart } from "@ai-sdk/provider"
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible"
 import { AISDK } from "@opencode/core/aisdk"
 import { ModelRetry } from "@opencode/core/model-retry"
@@ -19,8 +19,8 @@ import {
   RateLimitError,
   TransportError,
   UnknownProviderError,
+  type LLMRequest,
 } from "@opencode/ai/effect"
-import { compileRequest } from "@opencode/ai/testing"
 import { expect } from "bun:test"
 import { Effect, Layer, Stream } from "effect"
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
@@ -71,6 +71,23 @@ const client = AI.layer.pipe(
   ),
 )
 
+// The AI SDK call options the bridge would send; capturing them stops the call before the SDK sees it.
+const sentOptions = (request: LLMRequest) =>
+  Effect.gen(function* () {
+    const sent: Array<LanguageModelV3CallOptions> = []
+    yield* ai
+      .stream(request, {
+        onPayload: (payload) => {
+          sent.push(payload as LanguageModelV3CallOptions)
+          throw new Error("captured")
+        },
+      })
+      .pipe(Stream.runDrain, Effect.exit, Effect.provide(client))
+    const options = sent[0]
+    if (options === undefined) return yield* Effect.die("The request failed before its call options were built")
+    return options
+  })
+
 it.effect("rejects native provider compaction rather than silently dropping replay state", () =>
   Effect.gen(function* () {
     const aisdk = yield* AISDK.Service
@@ -78,19 +95,21 @@ it.effect("rejects native provider compaction rather than silently dropping repl
       event.sdk = { languageModel: () => streamModel([]) }
     })
     const resolved = yield* aisdk.model(model("@ai-sdk/openai"))
-    const error = yield* compileRequest(
-      ai.request({
-        model: resolved,
-        messages: [
-          Message.assistant(
-            CompactionPart.make({
-              provider: ProviderID.make("test-provider"),
-              encrypted: "opaque",
-            }),
-          ),
-        ],
-      }),
-    ).pipe(Effect.flip)
+    const error = yield* ai
+      .stream(
+        ai.request({
+          model: resolved,
+          messages: [
+            Message.assistant(
+              CompactionPart.make({
+                provider: ProviderID.make("test-provider"),
+                encrypted: "opaque",
+              }),
+            ),
+          ],
+        }),
+      )
+      .pipe(Stream.runDrain, Effect.flip, Effect.provide(client))
     expect(error.reason._tag).toBe("UnsupportedOperation")
     expect(error.message).toContain("cannot replay")
     if (error.reason._tag === "UnsupportedOperation") expect(error.reason.operation).toBe("compaction-replay")
@@ -147,8 +166,8 @@ it.effect("uses canonical names and metadata without merging connection cache pa
     const resolved = yield* aisdk.model(input)
     expect(resolved).toMatchObject({ id: "api-model", provider: "openai" })
     expect(resolved.api.metadataKey).toBe("openai")
-    const prepared = yield* compileRequest(ai.request({ model: resolved, prompt: "Hello" }))
-    expect(prepared.body.providerOptions).toEqual({ openai: { reasoningEffort: "high" } })
+    const prepared = yield* sentOptions(ai.request({ model: resolved, prompt: "Hello" }))
+    expect(prepared.providerOptions).toEqual({ openai: { reasoningEffort: "high" } })
   }),
 )
 
@@ -177,7 +196,7 @@ it.effect("projects request settings, headers, and body overlays", () =>
       headers: { "x-test": "header" },
       body: { safety_setting: "strict" },
     })
-    const prepared = yield* compileRequest(
+    const prepared = yield* sentOptions(
       ai.request({
         model: resolved,
         prompt: "Hello",
@@ -185,13 +204,13 @@ it.effect("projects request settings, headers, and body overlays", () =>
       }),
     )
 
-    expect(prepared.body.providerOptions).toEqual({
+    expect(prepared.providerOptions).toEqual({
       google: {
         thinkingConfig: { thinkingBudget: 1024 },
         safetySettings: [{ category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" }],
       },
     })
-    expect(prepared.body.headers).toEqual({ "x-test": "header" })
+    expect(prepared.headers).toEqual({ "x-test": "header" })
     expect(body).toEqual({ safety_setting: "strict" })
     for (const key of ["compaction", "cache", "encoding", "timeout", "transport"])
       expect(options).not.toHaveProperty(key)
@@ -236,7 +255,7 @@ it.effect("lowers chronological system updates to wrapped user messages", () =>
     })
 
     const resolved = yield* aisdk.model(model("opaque-provider"))
-    const prepared = yield* compileRequest(
+    const prepared = yield* sentOptions(
       ai.request({
         model: resolved,
         system: "Initial instructions.",
@@ -248,7 +267,7 @@ it.effect("lowers chronological system updates to wrapped user messages", () =>
       }),
     )
 
-    expect(prepared.body.prompt).toEqual([
+    expect(prepared.prompt).toEqual([
       { role: "system", content: "Initial instructions." },
       { role: "user", content: [{ type: "text", text: "Before." }] },
       {
@@ -276,9 +295,9 @@ it.effect("leaves max output tokens unset when the request omits them", () =>
       ...model("@openrouter/ai-sdk-provider"),
       limit: { context: 500_000, output: 500_000 },
     })
-    const prepared = yield* compileRequest(ai.request({ model: resolved, prompt: "Hello" }))
+    const prepared = yield* sentOptions(ai.request({ model: resolved, prompt: "Hello" }))
 
-    expect(prepared.body.maxOutputTokens).toBeUndefined()
+    expect(prepared.maxOutputTokens).toBeUndefined()
   }),
 )
 
@@ -295,10 +314,10 @@ it.effect("maps pro reasoning bodies to AI SDK provider options", () =>
       ...model("@ai-sdk/openai"),
       body: { reasoning: { mode: "pro" } },
     })
-    const prepared = yield* compileRequest(ai.request({ model: resolved, prompt: "Hello" }))
+    const prepared = yield* sentOptions(ai.request({ model: resolved, prompt: "Hello" }))
 
     expect(body).toBeUndefined()
-    expect(prepared.body.providerOptions).toEqual({
+    expect(prepared.providerOptions).toEqual({
       openai: { forceReasoning: true, reasoningMode: "pro" },
     })
   }),
@@ -322,8 +341,8 @@ it.effect("maps package-specific AI SDK provider option keys", () =>
     ] as const
     for (const [packageName, key, settings, expected = settings] of cases) {
       const resolved = yield* aisdk.model(model(packageName, settings))
-      const prepared = yield* compileRequest(ai.request({ model: resolved, prompt: "Hello" }))
-      expect(prepared.body.providerOptions).toEqual({ [key]: expected })
+      const prepared = yield* sentOptions(ai.request({ model: resolved, prompt: "Hello" }))
+      expect(prepared.providerOptions).toEqual({ [key]: expected })
     }
   }),
 )
@@ -336,14 +355,14 @@ it.effect("forces reasoning and projects both Azure AI SDK namespaces", () =>
     })
 
     const openai = yield* aisdk.model(model("@ai-sdk/openai", { reasoningEffort: "high" }))
-    const openaiPrepared = yield* compileRequest(ai.request({ model: openai, prompt: "Hello" }))
-    expect(openaiPrepared.body.providerOptions).toEqual({
+    const openaiPrepared = yield* sentOptions(ai.request({ model: openai, prompt: "Hello" }))
+    expect(openaiPrepared.providerOptions).toEqual({
       openai: { reasoningEffort: "high", forceReasoning: true },
     })
 
     const azure = yield* aisdk.model(model("@ai-sdk/azure", { reasoningEffort: "high" }))
-    const azurePrepared = yield* compileRequest(ai.request({ model: azure, prompt: "Hello" }))
-    expect(azurePrepared.body.providerOptions).toEqual({
+    const azurePrepared = yield* sentOptions(ai.request({ model: azure, prompt: "Hello" }))
+    expect(azurePrepared.providerOptions).toEqual({
       openai: { reasoningEffort: "high", forceReasoning: true },
       azure: { reasoningEffort: "high", forceReasoning: true },
     })
@@ -364,8 +383,8 @@ it.effect("routes AI Gateway model options by upstream prefix", () =>
       }),
       modelID: Model.ID.make("anthropic/claude-sonnet-5"),
     })
-    const anthropicPrepared = yield* compileRequest(ai.request({ model: anthropic, prompt: "Hello" }))
-    expect(anthropicPrepared.body.providerOptions).toEqual({
+    const anthropicPrepared = yield* sentOptions(ai.request({ model: anthropic, prompt: "Hello" }))
+    expect(anthropicPrepared.providerOptions).toEqual({
       gateway: { order: ["anthropic"] },
       anthropic: { thinking: { type: "adaptive" } },
     })
@@ -374,8 +393,8 @@ it.effect("routes AI Gateway model options by upstream prefix", () =>
       ...model("@ai-sdk/gateway", { reasoningConfig: { type: "enabled" } }),
       modelID: Model.ID.make("amazon/nova-2-lite"),
     })
-    const bedrockPrepared = yield* compileRequest(ai.request({ model: bedrock, prompt: "Hello" }))
-    expect(bedrockPrepared.body.providerOptions).toEqual({
+    const bedrockPrepared = yield* sentOptions(ai.request({ model: bedrock, prompt: "Hello" }))
+    expect(bedrockPrepared.providerOptions).toEqual({
       bedrock: { reasoningConfig: { type: "enabled" } },
     })
 
@@ -383,10 +402,10 @@ it.effect("routes AI Gateway model options by upstream prefix", () =>
       ...model("@ai-sdk/gateway", { gateway: { order: ["openai"] } }),
       modelID: Model.ID.make("openai/gpt-5.5"),
     })
-    const openaiPrepared = yield* compileRequest(
+    const openaiPrepared = yield* sentOptions(
       ai.request({ model: openai, prompt: "Hello", native: { textVerbosity: "low" } }),
     )
-    expect(openaiPrepared.body.providerOptions).toEqual({
+    expect(openaiPrepared.providerOptions).toEqual({
       gateway: { order: ["openai"] },
       openai: { textVerbosity: "low" },
     })
@@ -395,8 +414,8 @@ it.effect("routes AI Gateway model options by upstream prefix", () =>
       ...model("@ai-sdk/gateway", { reasoningEffort: "high" }),
       modelID: Model.ID.make("deepseek/deepseek-v4"),
     })
-    const fallbackPrepared = yield* compileRequest(ai.request({ model: fallback, prompt: "Hello" }))
-    expect(fallbackPrepared.body.providerOptions).toEqual({
+    const fallbackPrepared = yield* sentOptions(ai.request({ model: fallback, prompt: "Hello" }))
+    expect(fallbackPrepared.providerOptions).toEqual({
       deepseek: { reasoningEffort: "high" },
     })
   }),
@@ -499,7 +518,7 @@ it.effect("projects replay metadata onto AI SDK prompt parts", () =>
 
     const resolved = yield* aisdk.model(model("@ai-sdk/anthropic"))
     expect(resolved.api.metadataKey).toBe("anthropic")
-    const prepared = yield* compileRequest(
+    const prepared = yield* sentOptions(
       ai.request({
         model: resolved,
         messages: [
@@ -520,7 +539,7 @@ it.effect("projects replay metadata onto AI SDK prompt parts", () =>
       }),
     )
 
-    expect(prepared.body.prompt).toEqual([
+    expect(prepared.prompt).toEqual([
       {
         role: "assistant",
         content: [
@@ -562,7 +581,7 @@ it.effect("normalizes file data across AI SDK prompt parts", () =>
 
     const resolved = yield* aisdk.model(model("opaque-provider"))
     const bytes = new Uint8Array([0, 1, 2, 3])
-    const prepared = yield* compileRequest(
+    const prepared = yield* sentOptions(
       ai.request({
         model: resolved,
         messages: [
@@ -594,7 +613,7 @@ it.effect("normalizes file data across AI SDK prompt parts", () =>
       }),
     )
 
-    expect(prepared.body.prompt).toEqual([
+    expect(prepared.prompt).toEqual([
       {
         role: "user",
         content: [

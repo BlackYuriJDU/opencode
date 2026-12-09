@@ -18,26 +18,28 @@ import type {
   SharedV3ProviderOptions,
 } from "@ai-sdk/provider"
 import {
+  Adapter,
   FinishReason,
   StreamEvent,
   AIError,
+  InvalidProviderOutputError,
+  InvalidRequestError,
   LanguageModel,
+  Media,
   NativeMetadata,
   TransportError,
   ToolResultValue,
+  UnsupportedOperationError,
   type ContentPart,
-  type HttpMiddleware,
   type LLMRequest,
-  type Media,
   type ToolDefinition,
   type ToolMessage,
   type UsageInput,
 } from "@opencode/ai/effect"
-import { Api, ProviderShared, RequestExecutor } from "@opencode/ai/internal"
 import { isRecord } from "@opencode/util/record"
 import { Cause, Context, Effect, Layer, Option, Schema, Scope, Stream, Struct } from "effect"
 import { makeParser } from "effect/encoding/Sse"
-import { FetchHttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
+import { FetchHttpClient } from "effect/http"
 import { AsyncLocalStorage } from "node:async_hooks"
 import type { ID, RuntimeInfo } from "./model.js"
 import { AISDKNative } from "./aisdk-native.js"
@@ -169,12 +171,10 @@ function prepareOptions(model: RuntimeInfo, pkg: string, outbound: Fetch) {
     // A followed redirect keeps the TLS options, so it would present the client certificate to another host.
     if (certified) Object.assign(opts, certified.init, { redirect: "error" })
     const send: Fetch = certified ? certified.fetch : isFetch(customFetch) ? customFetch : outbound
-    const middleware = httpMiddleware.getStore()
-    const res = await (
-      middleware
-        ? throughMiddleware(middleware, send, input, { ...opts, timeout: false })
-        : send(input, { ...opts, timeout: false })
-    ).finally(() => clearTimeout(headerTimer))
+    const wrap = callerMiddleware.getStore()
+    const res = await (wrap ? wrap(send) : send)(input, { ...opts, timeout: false }).finally(() =>
+      clearTimeout(headerTimer),
+    )
     if (timeouts.chunkTimeout === false) return res
     return wrapSSE(res, timeouts.chunkTimeout, chunks)
   }
@@ -187,52 +187,8 @@ type Fetch = (input: Parameters<typeof fetch>[0], init?: BunFetchRequestInit) =>
 const isFetch = (value: unknown): value is Fetch => typeof value === "function"
 
 // HTTP hook middleware is scoped to one model request, but the SDK's fetch is baked into the
-// cached language model, so the active middleware rides along in async context instead.
-const httpMiddleware = new AsyncLocalStorage<{ http: HttpMiddleware; context: Context.Context<never> }>()
-
-function throughMiddleware(
-  store: { http: HttpMiddleware; context: Context.Context<never> },
-  send: Fetch,
-  input: Parameters<typeof fetch>[0],
-  init: BunFetchRequestInit,
-) {
-  const toError = (cause: unknown) => (cause instanceof Error ? cause : new Error(String(cause)))
-  const request = input instanceof Request ? new Request(input, init) : new Request(String(input), init)
-  return Effect.runPromiseWith(store.context)(
-    Effect.gen(function* () {
-      // Hooks see a byte body like on the native route, so they may convert it to a web Request
-      // as many times as they like without contending for one stream.
-      const body = request.body ? new Uint8Array(yield* Effect.promise(() => request.arrayBuffer())) : undefined
-      const response = yield* store.http(
-        body
-          ? HttpClientRequest.bodyUint8Array(
-              HttpClientRequest.fromWeb(request),
-              body,
-              request.headers.get("content-type") ?? undefined,
-            )
-          : HttpClientRequest.fromWeb(request),
-        (sent) =>
-          Effect.gen(function* () {
-            const web = yield* HttpClientRequest.toWeb(sent)
-            const response = yield* Effect.tryPromise(async () =>
-              send(web.url, {
-                ...init,
-                method: web.method,
-                headers: web.headers,
-                body: web.body ? await web.arrayBuffer() : undefined,
-              }),
-            )
-            return HttpClientResponse.fromWeb(sent, response)
-          }).pipe(Effect.mapError(toError)),
-      )
-      const stream = [204, 205, 304].includes(response.status)
-        ? null
-        : yield* Stream.toReadableStreamEffect(response.stream)
-      return new Response(stream, { status: response.status, headers: response.headers })
-    }),
-    { signal: init.signal ?? undefined },
-  )
-}
+// cached language model, so the caller's middleware rides along in async context instead.
+const callerMiddleware = new AsyncLocalStorage<Adapter.Context["wrap"]>()
 
 const HEADER_TIMEOUT_MESSAGE = "Response headers timed out"
 
@@ -382,43 +338,24 @@ function modelFromLanguage(info: RuntimeInfo, language: LanguageModelV3) {
   const projected = mapBodyToProviderOptions(info, packageName)
   const providerID = info.canonical ?? info.providerID
   const optionKey = providerOptionKey(packageName, providerID)
-  const api = Api.http({
+  const modelID = info.modelID ?? info.id
+  const api = Adapter.make({
     name: "ai-sdk",
     kind: "language",
-    protocol: {
-      id: "ai-sdk",
-      // AI SDK providers read tool namespaces and convert tool schemas themselves, so the request passes through whole.
-      namespaces: true,
-      sanitizer: "none",
-      body: {
-        from: (request) =>
-          Effect.try({
-            try: () => callOptions(request, packageName, info.modelID ?? info.id, optionKey),
-            catch: (cause) =>
-              cause instanceof AIError ? cause : ProviderShared.invalidRequest("Invalid AI SDK request", cause),
-          }),
-      },
-      stream: {
-        event: Schema.declare((input: unknown): input is Emitted => input instanceof Emitted),
-        initial: () => undefined,
-        step: (state: undefined, frame: Emitted) => Effect.succeed([state, [frame.event]] as const),
-      },
-    },
-    path: "/",
-    transport: {
-      id: "ai-sdk",
-      prepare: (input) =>
-        Effect.succeed({ body: input.body as LanguageModelV3CallOptions, middleware: input.middleware }),
-      execute: (prepared: { readonly body: LanguageModelV3CallOptions; readonly middleware?: HttpMiddleware }) =>
-        Effect.succeed({
-          frames: streamLanguage(language, prepared.body, prepared.middleware).pipe(
-            Stream.map((event) => new Emitted(event)),
-          ),
-        }),
-    },
-  }).with({ baseURL: "https://ai-sdk.local", metadataKey: optionKey })
+    stream: (request, context) =>
+      Effect.try({
+        try: () => callOptions(request, packageName, modelID, optionKey),
+        catch: (cause) =>
+          cause instanceof AIError
+            ? cause
+            : new AIError({ reason: new InvalidRequestError({ message: "Invalid AI SDK request", cause }) }),
+      }).pipe(
+        Effect.map((options) => streamLanguage(language, context.payload(options), context.wrap)),
+        Stream.unwrap,
+      ),
+  }).with({ metadataKey: optionKey })
   return LanguageModel.make({
-    id: info.modelID ?? info.id,
+    id: modelID,
     provider: providerID,
     api,
     options: {
@@ -429,11 +366,6 @@ function modelFromLanguage(info: RuntimeInfo, language: LanguageModelV3) {
     capabilities:
       info.capabilities.temperature === undefined ? undefined : { temperature: info.capabilities.temperature },
   })
-}
-
-// Wraps each event so the text runtime decodes it as itself and never echoes it as a raw provider frame.
-class Emitted {
-  constructor(readonly event: StreamEvent) {}
 }
 
 function gatewayProviderOptions(modelID: ID, settings: Readonly<Record<string, JSONValue>>) {
@@ -499,9 +431,8 @@ function callOptions(
   modelID: ID,
   optionKey: string,
 ): LanguageModelV3CallOptions {
-  const flat = ProviderShared.flattenRequest(request)
   return {
-    prompt: prompt(flat),
+    prompt: prompt(request),
     maxOutputTokens: request.maxTokens,
     temperature: request.temperature,
     stopSequences: request.stop === undefined ? undefined : [...request.stop],
@@ -510,8 +441,8 @@ function callOptions(
     presencePenalty: request.presencePenalty,
     frequencyPenalty: request.frequencyPenalty,
     seed: request.seed,
-    tools: ProviderShared.flattenTools(flat.tools).map(tool),
-    toolChoice: toolChoice(flat.toolChoice),
+    tools: request.tools.flatMap((entry) => (entry.type === "tool" ? [tool(entry)] : [])),
+    toolChoice: toolChoice(request.toolChoice),
     headers: request.http?.headers,
     providerOptions: requestProviderOptions(request.native, packageName, modelID, optionKey),
   }
@@ -545,20 +476,8 @@ function prompt(request: LLMRequest): LanguageModelV3Prompt {
 function message(input: Exclude<LLMRequest["messages"][number], ToolMessage>): LanguageModelV3Message[] {
   switch (input.role) {
     case "system":
-      // The initial privileged prompt lives in `request.system` and is prepended above. A system message here is a
-      // chronological instruction update, but opaque AI SDK providers do not uniformly allow the system role after
-      // conversation history, so preserve its position using the safe wrapped-user fallback.
-      return [
-        {
-          role: "user",
-          content: [
-            {
-              type: "text",
-              text: ProviderShared.wrapSystemUpdate(input.content.filter((part) => part.type === "text")),
-            },
-          ],
-        },
-      ]
+      // The adapter hands chronological system updates over as `<system-update>` user text.
+      return []
     case "user":
       return [{ role: "user", content: input.content.flatMap(userPart) }]
     case "assistant":
@@ -576,7 +495,7 @@ function toolMessage(input: ToolMessage) {
       media.push({
         type: "file",
         mediaType: item.mime,
-        data: fileData(ProviderShared.toolFileMedia(item).media),
+        data: fileData(Media.fromToolFile(item)),
         filename: item.name,
       })
       return false
@@ -605,10 +524,12 @@ function userPart(part: ContentPart): UserContent {
 function assistantPart(part: ContentPart): AssistantContent {
   switch (part.type) {
     case "compaction":
-      throw ProviderShared.unsupportedOperation({
-        operation: "compaction-replay",
-        provider: part.provider,
-        message: "AI SDK routes cannot replay native provider compaction state",
+      throw new AIError({
+        reason: new UnsupportedOperationError({
+          operation: "compaction-replay",
+          provider: part.provider,
+          message: "AI SDK routes cannot replay native provider compaction state",
+        }),
       })
     case "text":
       return [{ type: "text", text: part.text, providerOptions: metadataProviderOptions(part.native) }]
@@ -630,13 +551,12 @@ function assistantPart(part: ContentPart): AssistantContent {
     case "tool-result":
       return toolResultPart(part)
     case "effort":
-      throw ProviderShared.unsupportedContent("AI SDK", "assistant", [
-        "text",
-        "media",
-        "reasoning",
-        "tool-call",
-        "tool-result",
-      ])
+      throw new AIError({
+        reason: new InvalidRequestError({
+          message:
+            "AI SDK assistant messages only support text, media, reasoning, tool-call, and tool-result content for now",
+        }),
+      })
   }
 }
 
@@ -644,10 +564,12 @@ function fileData(media: Media.Asset) {
   const source = media.source
   if (source.type === "bytes" || source.type === "base64") return source.data
   if (source.type === "url") return new URL(source.url)
-  throw ProviderShared.unsupportedOperation({
-    operation: "media-ref",
-    provider: source.provider,
-    message: "AI SDK routes cannot forward provider media references",
+  throw new AIError({
+    reason: new UnsupportedOperationError({
+      operation: "media-ref",
+      provider: source.provider,
+      message: "AI SDK routes cannot forward provider media references",
+    }),
   })
 }
 
@@ -721,16 +643,12 @@ function metadataProviderOptions(input: NativeMetadata | undefined): SharedV3Pro
   return Object.fromEntries(Object.entries(input).map(([key, value]) => [key, jsonObject(value)]))
 }
 
-function streamLanguage(language: LanguageModelV3, options: LanguageModelV3CallOptions, http?: HttpMiddleware) {
+function streamLanguage(language: LanguageModelV3, options: LanguageModelV3CallOptions, wrap: Adapter.Context["wrap"]) {
   const state: StreamState = { toolNames: {}, open: {} }
   return Stream.unwrap(
-    Effect.gen(function* () {
-      const context = yield* Effect.context<never>()
-      return yield* Effect.tryPromise({
-        try: () =>
-          http ? httpMiddleware.run({ http, context }, () => language.doStream(options)) : language.doStream(options),
-        catch: (error) => llmError(error, "request"),
-      })
+    Effect.tryPromise({
+      try: () => callerMiddleware.run(wrap, () => language.doStream(options)),
+      catch: (error) => llmError(error, "request"),
     }).pipe(
       Effect.map((result) =>
         Stream.fromReadableStream({
@@ -814,28 +732,25 @@ function streamPartEvents(
       ])
     case "tool-call":
       state.toolNames[event.toolCallId] = event.toolName
-      return ProviderShared.parseToolInput("aisdk", event.toolName, event.input).pipe(
-        Effect.map((input) => [
-          StreamEvent.toolCall({
-            id: event.toolCallId,
-            name: event.toolName,
-            input,
-            providerExecuted: event.providerExecuted,
-            native: nativeMetadata(event.providerMetadata),
+      return Effect.suspend(() => {
+        const call = StreamEvent.toolCallText({
+          id: event.toolCallId,
+          name: event.toolName,
+          input: event.input,
+          providerExecuted: event.providerExecuted,
+          native: nativeMetadata(event.providerMetadata),
+        })
+        if (call.type === "tool-call" || !event.providerExecuted) return Effect.succeed([call])
+        return Effect.fail(
+          new AIError({
+            reason: new InvalidProviderOutputError({
+              route: "aisdk",
+              message: `Invalid JSON input for aisdk tool call ${event.toolName}`,
+              body: event.input,
+            }),
           }),
-        ]),
-        Effect.catch((error) =>
-          event.providerExecuted
-            ? Effect.fail(error)
-            : Effect.succeed([
-                StreamEvent.toolInputError({
-                  id: event.toolCallId,
-                  name: event.toolName,
-                  raw: event.input,
-                }),
-              ]),
-        ),
-      )
+        )
+      })
     case "tool-result":
       delete state.toolNames[event.toolCallId]
       return Effect.succeed([
@@ -936,10 +851,10 @@ function llmError(error: unknown, operation: "request" | "read") {
         code: network.code,
       }),
     })
-  return RequestExecutor.httpFailure({
+  return AIError.fromHttp({
     message: unknownErrorMessage(error),
     data: errorValue(error) ?? error,
-    responseBody: errorBody(error),
+    body: errorBody(error),
     cause: error,
   })
 }
@@ -1000,13 +915,13 @@ function networkFailure(error: unknown, depth = 0): { message: string; code?: st
 }
 
 function apiCallError(error: APICallError) {
-  const failure = RequestExecutor.httpFailure({
+  const failure = AIError.fromHttp({
     message: providerErrorMessage(error),
     url: error.url,
     status: error.statusCode,
     data: error.data,
-    responseHeaders: error.responseHeaders,
-    responseBody: error.responseBody ?? errorBody(error.data),
+    headers: error.responseHeaders,
+    body: error.responseBody ?? errorBody(error.data),
     cause: error,
   })
   if (error.statusCode !== undefined || !error.isRetryable) return failure
@@ -1029,7 +944,7 @@ function apiCallError(error: APICallError) {
 function errorBody(value: unknown) {
   if (typeof value === "string") return value
   if (value instanceof Error || !Schema.is(Schema.Json)(value)) return undefined
-  return ProviderShared.encodeJson(value)
+  return JSON.stringify(value)
 }
 
 const ProviderErrorDetail = Schema.Struct({

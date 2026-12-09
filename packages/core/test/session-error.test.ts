@@ -15,7 +15,6 @@ import {
   ToolFailure,
   HttpContext,
 } from "@opencode/ai/effect"
-import { RequestExecutor } from "@opencode/ai/internal"
 import { Permission } from "@opencode/core/permission"
 import { ID } from "@opencode/core/model"
 import { ModelResolver } from "@opencode/core/model-resolver"
@@ -68,12 +67,12 @@ describe("toSessionError", () => {
 
   test("separates the free and Go usage limits from paid rate limits, credit limits, and other providers' 429s", () => {
     const fail = (url: string, body: unknown, headers?: Record<string, string>) =>
-      RequestExecutor.httpFailure({
+      AIError.fromHttp({
         message: "Rate limit exceeded. Please try again later.",
         url,
         status: 429,
-        responseHeaders: headers,
-        responseBody: JSON.stringify(body),
+        headers: headers,
+        body: JSON.stringify(body),
       })
 
     const freeBody = {
@@ -115,11 +114,11 @@ describe("toSessionError", () => {
       retryAfterMs: 120_000,
     })
 
-    const credit = RequestExecutor.httpFailure({
+    const credit = AIError.fromHttp({
       message: "Credit limit exceeded.",
       url: "https://opencode.ai/inference/openai/v1/chat/completions",
       status: 402,
-      responseBody: JSON.stringify({
+      body: JSON.stringify({
         type: "error",
         error: { type: "CreditLimitExceeded", message: "Credit limit exceeded." },
       }),
@@ -138,11 +137,11 @@ describe("toSessionError", () => {
   test("types OpenCode Go's refusals for its subscription's standing apart from bad credentials", () => {
     const refuse = (body: unknown) =>
       toSessionError(
-        RequestExecutor.httpFailure({
+        AIError.fromHttp({
           message: "An active OpenCode Go subscription is required to use OpenCode Go models.",
           url: "https://opencode.ai/zen/go/v1/chat/completions",
           status: 403,
-          responseBody: JSON.stringify(body),
+          body: JSON.stringify(body),
         }),
       )
     const metadata = {
@@ -175,11 +174,11 @@ describe("toSessionError", () => {
 
   test("tells a budget on the requested model from one pausing all model use", () => {
     const refuse = (body: unknown) =>
-      RequestExecutor.httpFailure({
+      AIError.fromHttp({
         message: "A budget policy for this model has been reached.",
         url: "https://opencode.ai/inference/openai/v1/chat/completions",
         status: 429,
-        responseBody: JSON.stringify(body),
+        body: JSON.stringify(body),
       })
     const modelBody = {
       type: "error",
