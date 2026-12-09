@@ -439,12 +439,9 @@ export const createStreamEventPublisher = (bus: Pick<Bus.Interface, "publish">, 
       sessionID: input.sessionID,
       assistantMessageID,
       error: stepFailure,
-      // Released clients reject a `refusal` finish, so a refusal is recorded as `content-filter`; its
-      // `provider.refusal` error tells them apart.
-      finish:
-        stepSettlement?.finish === "content-filter" || stepSettlement?.finish === "refusal"
-          ? "content-filter"
-          : undefined,
+      // TODO: record `refusal` once clients up to 2.4.6 are unsupported: their Effect client rejects it.
+      // Until then a refusal is a failed step like any other, told apart by its `provider.refusal` error.
+      finish: stepSettlement?.finish === "content-filter" ? stepSettlement.finish : undefined,
       rawFinish: stepSettlement?.rawFinish,
       native: stepSettlement?.native,
       ...details,
@@ -476,7 +473,7 @@ export const createStreamEventPublisher = (bus: Pick<Bus.Interface, "publish">, 
         yield* text.end(event.id, native(event.native), event.text)
         LiveText.clear(assistantMessageID)
         return
-      // A structured refusal stays visible as the assistant's text; the step's refusal finish marks it.
+      // A structured refusal stays visible as the assistant's text; the step's `provider.refusal` failure marks it.
       case "refusal": {
         outputStarted = true
         const id = `refusal-${refusals++}`

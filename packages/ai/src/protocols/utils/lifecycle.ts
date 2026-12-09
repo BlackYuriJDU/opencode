@@ -5,9 +5,11 @@ export interface State {
   readonly started: boolean
   readonly text: ReadonlySet<string>
   readonly reasoning: ReadonlySet<string>
+  /** The response emitted a refusal, which makes its finish reason `refusal`. */
+  readonly refused: boolean
 }
 
-export const initial = (): State => ({ started: false, text: new Set(), reasoning: new Set() })
+export const initial = (): State => ({ started: false, text: new Set(), reasoning: new Set(), refused: false })
 
 export const start = (state: State): State => (state.started ? state : { ...state, started: true })
 
@@ -81,6 +83,16 @@ export const textEnd = (
   return { ...stepped, text: open }
 }
 
+/**
+ * Emit the provider's structured refusal. This is the only way a protocol emits one, so a response with a `refusal`
+ * part always finishes with `reason: "refusal"`. A refusal finish can still have no part: Anthropic's `refusal` stop
+ * comes without refusal text.
+ */
+export const refusal = (state: State, events: StreamEvent[], text: string, native?: NativeMetadata): State => {
+  events.push(StreamEvent.refusal({ text, native }))
+  return { ...start(state), refused: true }
+}
+
 const closeOpenBlocks = (state: State, events: StreamEvent[]): State => {
   for (const id of state.reasoning) events.push(StreamEvent.reasoningEnd({ id }))
   for (const id of state.text) events.push(StreamEvent.textEnd({ id }))
@@ -96,8 +108,8 @@ export const finish = (
   },
 ): State => {
   const closed = closeOpenBlocks(state, events)
-  events.push(StreamEvent.finish(input))
-  return { ...closed, started: false }
+  events.push(StreamEvent.finish(closed.refused ? { ...input, reason: "refusal" } : input))
+  return { ...closed, started: false, refused: false }
 }
 
 export * as Lifecycle from "./lifecycle.js"

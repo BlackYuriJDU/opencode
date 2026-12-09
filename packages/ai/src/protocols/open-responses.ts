@@ -406,8 +406,10 @@ export interface ParserState {
   readonly outputItems: Readonly<Record<number, string>>
   readonly message: { readonly id: string; readonly phase: MessagePhase | null | undefined } | undefined
   readonly reasoningItems: Readonly<Record<string, ReasoningStreamItem>>
-  /** Structured refusal text per message item, kept apart from `output_text`; `emitted` once its event is out. */
-  readonly refusals: Readonly<Record<string, { readonly text: string; readonly emitted: boolean }>>
+  /** Structured refusals per message item, apart from `output_text`: text so far until the item completes. */
+  readonly refusals: Readonly<
+    Record<string, { readonly status: "pending"; readonly text: string } | { readonly status: "emitted" }>
+  >
 }
 
 type ReasoningSummaryStatus = "active" | "can-conclude" | "concluded"
@@ -968,12 +970,13 @@ const onOutputTextDone = (state: ParserState, event: Event, id: string): StepRes
 // A refusal is held until its message item completes, which carries the item's final phase.
 const onRefusal = (state: ParserState, id: string, value: string, done: boolean): StepResult => {
   const current = state.refusals[id]
-  if (state.message?.id !== id || current?.emitted) return [state, NO_EVENTS]
+  if (state.message?.id !== id || current?.status === "emitted") return [state, NO_EVENTS]
+  const text = done ? value : (current?.text ?? "") + value
   return [
     {
       ...state,
       lifecycle: Lifecycle.start(state.lifecycle),
-      refusals: { ...state.refusals, [id]: { text: done ? value : (current?.text ?? "") + value, emitted: false } },
+      refusals: { ...state.refusals, [id]: { status: "pending", text } },
     },
     NO_EVENTS,
   ]
@@ -989,12 +992,11 @@ const emitRefusal = (
     ...(state.message?.id === itemID && state.message.phase !== undefined ? { phase: state.message.phase } : {}),
   }),
 ): ParserState => {
-  if (state.refusals[itemID]?.emitted) return state
-  events.push(StreamEvent.refusal({ text, native }))
+  if (state.refusals[itemID]?.status === "emitted") return state
   return {
     ...state,
-    lifecycle: Lifecycle.start(state.lifecycle),
-    refusals: { ...state.refusals, [itemID]: { text, emitted: true } },
+    lifecycle: Lifecycle.refusal(state.lifecycle, events, text, native),
+    refusals: { ...state.refusals, [itemID]: { status: "emitted" } },
   }
 }
 
@@ -1315,7 +1317,8 @@ const onOutputItemDone = Effect.fnUntraced(function* (state: ParserState, item: 
       lifecycle: Lifecycle.textEnd(lifecycle, events, item.id, metadata, text),
       message: active ? undefined : state.message,
     }
-    const refusalText = refusal.length > 0 ? refusal.join("") : state.refusals[item.id]?.text
+    const pending = state.refusals[item.id]
+    const refusalText = refusal.length > 0 ? refusal.join("") : pending?.status === "pending" ? pending.text : undefined
     return [
       refusalText ? emitRefusal(ended, events, item.id, refusalText, metadata) : ended,
       events,
@@ -1455,10 +1458,9 @@ const onResponseFinish = Effect.fnUntraced(function* (state: ParserState, event:
   }
   // A refusal whose deltas arrived without a done or a completed message item still finishes as one.
   for (const [itemID, refusal] of Object.entries(current.refusals))
-    if (!refusal.emitted) current = emitRefusal(current, events, itemID, refusal.text)
-  const mapped = mapFinishReason(event, current.hasFunctionCall)
-  const refused = Object.values(current.refusals).some((refusal) => refusal.text !== "")
-  const reason = refused && mapped === "stop" ? "refusal" : mapped
+    if (refusal.status === "pending" && refusal.text !== "")
+      current = emitRefusal(current, events, itemID, refusal.text)
+  const reason = mapFinishReason(event, current.hasFunctionCall)
   const lifecycle = Lifecycle.finish(current.lifecycle, events, {
     reason,
     raw: event.response?.incomplete_details?.reason,

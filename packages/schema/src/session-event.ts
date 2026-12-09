@@ -392,7 +392,7 @@ export namespace Step {
       ...Base,
       assistantMessageID: SessionMessage.ID,
       error: SessionError.Error,
-      // Accepted for later; a refusal is written as `content-filter` while released clients only know that one.
+      // `refusal` is accepted for later; until released clients decode it, a refusal fails the step without a finish.
       finish: Schema.Literals(["content-filter", "refusal"]).pipe(optional),
       rawFinish: Schema.String.pipe(optional),
       native: SessionMessage.Native.pipe(optional),
