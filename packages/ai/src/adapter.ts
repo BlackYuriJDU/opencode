@@ -107,7 +107,8 @@ const transport = (
       const context = yield* Effect.context<never>()
       const middleware = RequestExecutor.composeMiddleware(
         yield* RequestExecutor.ClientMiddleware,
-        RequestExecutor.composeMiddleware(yield* RequestExecutor.CurrentMiddleware, prepared.middleware),
+        // The call's `http` without the request's `fetch`, which would replace the adapter's own.
+        RequestExecutor.composeMiddleware(yield* RequestExecutor.CurrentMiddleware, options?.http),
       )
       const execute = RequestExecutor.withTimeout(
         RequestExecutor.withTls(runtime.http.execute, request.http?.tls),

@@ -84,6 +84,50 @@ describe("custom providers from the Promise entry", () => {
     expect(request.messages[3]!.content[0]).toMatchObject({ type: "tool-result", name: "crm_lookup" })
   })
 
+  test("wrap an adapter's own fetch in only the caller's middleware, never the request's fetch", async () => {
+    const seen: Array<string> = []
+    const own: Adapter.Fetch = async (input) => {
+      seen.push(`own ${input instanceof Request ? input.url : String(input)}`)
+      return new Response("own")
+    }
+    const host = Provider.make({
+      id: "wrapping",
+      apis: {
+        language: Adapter.make({
+          name: "wrapping",
+          kind: "language",
+          async *stream(_request, context) {
+            const response = await context.wrap(own)("https://own.test/send", { method: "POST", body: "{}" })
+            yield StreamEvent.textDelta({ id: "text-0", text: await response.text() })
+            yield StreamEvent.finish({ reason: "stop" })
+          },
+        }),
+      },
+    })
+    const model = host().model("m")
+    expect(await ai.text({ model, prompt: "hi" })).toBe("own")
+    const text = await ai.text(
+      {
+        model,
+        prompt: "hi",
+        http: {
+          fetch: async () => {
+            seen.push("request fetch")
+            return new Response("request")
+          },
+        },
+      },
+      {
+        middleware: async (request, next) => {
+          seen.push(`middleware ${request.method} ${await request.clone().text()}`)
+          return next(request)
+        },
+      },
+    )
+    expect(text).toBe("own")
+    expect(seen).toEqual(["own https://own.test/send", "middleware POST {}", "own https://own.test/send"])
+  })
+
   test("fail an adapter call with its classified HTTP failure or what it throws, as an AIError", async () => {
     const adapter = (stream: (fetch: Adapter.Fetch) => AsyncIterable<StreamEvent>) =>
       Provider.make({

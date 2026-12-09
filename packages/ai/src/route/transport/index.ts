@@ -19,6 +19,7 @@ export interface TransportExecution<Frame> {
 }
 
 export interface TransportExecuteOptions {
+  readonly http?: HttpMiddleware
   readonly webSocket?: WebSocketChannelExecutor
   readonly onPayload?: OnPayload
 }
