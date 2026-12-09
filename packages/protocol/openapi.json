@@ -28397,7 +28397,7 @@
           },
           "finish": {
             "type": "string",
-            "enum": ["stop", "length", "tool-calls", "content-filter", "error", "unknown"]
+            "enum": ["stop", "length", "tool-calls", "content-filter", "refusal", "unknown", "error"]
           },
           "rawFinish": {
             "type": "string"
@@ -35051,7 +35051,7 @@
               },
               "finish": {
                 "type": "string",
-                "enum": ["stop", "length", "tool-calls", "content-filter", "error", "unknown"]
+                "enum": ["stop", "length", "tool-calls", "content-filter", "refusal", "unknown", "error"]
               },
               "rawFinish": {
                 "type": "string"
@@ -35130,12 +35130,8 @@
                 "$ref": "#/components/schemas/Session.StructuredError"
               },
               "finish": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "enum": ["content-filter"]
-                  }
-                ]
+                "type": "string",
+                "enum": ["content-filter", "refusal"]
               },
               "rawFinish": {
                 "type": "string"
