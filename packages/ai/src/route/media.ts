@@ -282,6 +282,7 @@ export const stream = <Request extends MediaRequest, Event, Response, Frame, Sta
                       cause: error.reason.cause,
                       http,
                     }),
+                    partial: error.partial,
                   }),
             ),
           )

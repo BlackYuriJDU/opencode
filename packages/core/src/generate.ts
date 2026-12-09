@@ -358,8 +358,9 @@ const providerFailure = {
   InvalidProviderOutput: "provider",
   UnknownProvider: "provider",
   Timeout: "provider",
-  // `runText` calls `generate`, not `ai.text`, so it never sees a cut-off answer.
-  AnswerCutOff: "provider",
+  // `runText` calls `generate`, not `ai.text` or `ai.object`, so it never sees these.
+  IncompleteAnswer: "provider",
+  StructuredOutput: "provider",
   JobIncomplete: "provider",
 } satisfies Record<Exclude<AIError["reason"]["_tag"], "UnsupportedOperation">, typeof ProviderFailure.Type>
 

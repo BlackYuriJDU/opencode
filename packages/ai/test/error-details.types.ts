@@ -25,6 +25,10 @@ export type Checks = [
       | "network"
       | "unsupported"
       | "output-limit"
+      | "refusal"
+      | "tool-calls"
+      | "unknown-finish"
+      | "structured-output"
       | "job-incomplete"
     >
   }>,
@@ -69,7 +73,15 @@ export const narrowing = (details: AIErrorDetails) => {
       details.code
       return [details.operation]
     case "output-limit":
-      return [details.partial, details.maxTokens]
+      return [details.raw, details.maxTokens]
+    case "refusal":
+    case "tool-calls":
+    case "unknown-finish":
+      // @ts-expect-error a model's stop has no HTTP status
+      details.status
+      return [details.raw, details.detail]
+    case "structured-output":
+      return [details.problem]
     case "job-incomplete":
       return [details.state, details.jobId]
     default: {

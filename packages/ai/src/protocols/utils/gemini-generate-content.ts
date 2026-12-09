@@ -5,8 +5,9 @@ import { Framing } from "../../route/framing.js"
 import type { MediaProtocol } from "../../route/media-protocol.js"
 import {
   AIError,
-  AnswerCutOffError,
+  IncompleteAnswerError,
   ContentPolicyError,
+  Message,
   ProviderID,
   Usage,
   type NativeMetadata,
@@ -125,8 +126,8 @@ export const contentFiltered = (finishReason: string | undefined) =>
 
 /**
  * A media answer that stopped before finishing, at a safety or policy filter or at the output token limit, even when
- * part of it already arrived: a cut-off transcript or clip is not a complete result. `partial` is the text that
- * arrived, empty for audio.
+ * part of it already arrived: a cut-off transcript or clip is not a complete result. A transcript's text so far is
+ * the error's `partial`; audio has none.
  */
 export const stopped = (name: string, chunk: Chunk, frame: string, partial: string) => {
   const finishReason = chunk.candidates?.[0]?.finishReason
@@ -136,13 +137,13 @@ export const stopped = (name: string, chunk: Chunk, frame: string, partial: stri
     })
   if (finishReason === "MAX_TOKENS")
     return new AIError({
-      reason: new AnswerCutOffError({
+      reason: new IncompleteAnswerError({
         message: `${name} stopped at its output token limit (${finishReason})`,
         body: frame,
         stop: "output-limit",
-        partial,
         raw: finishReason,
       }),
+      partial: partial === "" ? undefined : { message: Message.assistant(partial) },
     })
   return undefined
 }

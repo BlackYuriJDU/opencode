@@ -680,6 +680,17 @@ export interface TextResponse {
   readonly finish: FinishDetails
 }
 
+/**
+ * Output that arrived before a call failed, on `AIError.partial`: the assistant `message` so far, its `usage`, and
+ * `finish` when the model finished but the call still failed. Absent `finish` means the call failed mid-stream.
+ */
+export const PartialResponse = Schema.Struct({
+  message: AssistantMessage,
+  usage: Schema.optional(Usage),
+  finish: Schema.optional(FinishDetails),
+}).annotate({ identifier: "AI.PartialResponse" })
+export type PartialResponse = Schema.Schema.Type<typeof PartialResponse>
+
 /** One call's folded output and the events it came from. Internal: `generate` returns a `TextResponse`. */
 export class LLMResponse extends Schema.Class<LLMResponse>("AI.Response")({
   message: AssistantMessage,
@@ -735,11 +746,15 @@ export namespace ResponseFold {
   export const result = (message: AssistantMessage, usage: Usage | undefined, finish: FinishDetails): TextResponse =>
     usage === undefined ? { message, finish } : { message, usage, finish }
 
-  /** Output that arrived before a failure, or `undefined` if only `step-start` did; an unfinished response reports `unknown`. */
-  export const partial = (state: State) =>
+  /** Output that arrived before a failure, or `undefined` if only `step-start` did. */
+  export const partial = (state: State): PartialResponse | undefined =>
     state.events.every((event) => event.type === "step-start")
       ? undefined
-      : result(state.message, state.usage, state.finish ?? { reason: "unknown" })
+      : {
+          message: state.message,
+          ...(state.usage === undefined ? {} : { usage: state.usage }),
+          ...(state.finish === undefined ? {} : { finish: state.finish }),
+        }
 }
 
 export namespace LLMResponse {

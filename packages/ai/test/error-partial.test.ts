@@ -37,7 +37,8 @@ describe("AIError.partial", () => {
       expect(error.partial && Message.text(error.partial.message)).toBe("Partial answer")
       expect(error.partial?.message.content).toEqual([{ type: "text", text: "Partial answer" }])
       expect(error.partial?.usage?.outputTokens).toBe(2)
-      expect(error.partial?.finish).toEqual({ reason: "unknown" })
+      // The stream failed before it finished, so there is no finish to report.
+      expect(error.partial?.finish).toBeUndefined()
     }),
   )
 
@@ -69,7 +70,7 @@ describe("AIError.partial", () => {
         })
         .pipe(Effect.flip)
 
-      expect(error.message).toContain("token limit")
+      expect(error.details.kind).toBe("output-limit")
       expect(error.partial && Message.text(error.partial.message)).toBe("Thinking about the answer")
       expect(error.partial?.finish?.reason).toBe("length")
     }),

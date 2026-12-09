@@ -284,21 +284,32 @@ describe("schema on ai.stream and ai.loop", () => {
     execute: ({ value }) => Effect.succeed(value),
   })
 
-  scripted.effect("reports the token limit instead of a decode error when output is cut off", () =>
+  scripted.effect("ai.object names why it has no answer instead of a decode error", () =>
     Effect.gen(function* () {
       const client = yield* TestLLM.Test
-      yield* client.push(
-        TestLLM.complete(
-          { reason: "length" },
-          StreamEvent.toolCall({ id: "call-1", name: "generate_object", input: {} }),
-        ),
-      )
-
-      const error = yield* ai.generate({ model, prompt: "Pick a city.", schema: City, maxTokens: 1 }).pipe(Effect.flip)
-
-      expect(error.message).toContain("output hit the token limit")
-      expect(error.message).not.toContain("schema decode failed")
-      expect(error.partial && Message.toolCalls(error.partial.message)[0]?.name).toBe("generate_object")
+      const call = (input: unknown) => StreamEvent.toolCall({ id: "call-1", name: "generate_object", input })
+      const cases = [
+        { finish: { reason: "length" }, events: [call({})], details: { kind: "output-limit", maxTokens: 1 } },
+        { finish: { reason: "content-filter", raw: "SAFETY" }, events: [], details: { kind: "content-filter" } },
+        {
+          finish: { reason: "refusal", raw: "stop" },
+          events: [StreamEvent.refusal({ text: "I can't help with that." })],
+          details: { kind: "refusal" },
+        },
+        { finish: { reason: "stop" }, events: [], details: { kind: "structured-output", problem: "missing" } },
+        {
+          finish: { reason: "tool-calls" },
+          events: [call({ city: 1 })],
+          details: { kind: "structured-output", problem: "decode" },
+        },
+      ] as const
+      for (const item of cases) {
+        yield* client.push(TestLLM.complete(item.finish, ...item.events))
+        const error = yield* ai.object({ model, prompt: "Pick a city.", schema: City, maxTokens: 1 }).pipe(Effect.flip)
+        expect(error.details).toMatchObject(item.details)
+        expect(error.partial?.finish).toMatchObject(item.finish)
+        expect(error.isRetryable).toBe(false)
+      }
     }),
   )
 
@@ -376,25 +387,42 @@ describe("schema on ai.stream and ai.loop", () => {
     }),
   )
 
-  scripted.effect("ai.text fails with the partial answer when the model stops early", () =>
+  scripted.effect("ai.text returns only a complete answer, even an empty one, and fails on any other stop", () =>
     Effect.gen(function* () {
       const client = yield* TestLLM.Test
+      const text = (value: string) => [
+        StreamEvent.textStart({ id: "text-1" }),
+        StreamEvent.textDelta({ id: "text-1", text: value }),
+        StreamEvent.textEnd({ id: "text-1" }),
+      ]
+      for (const answer of ["Hello", ""]) {
+        yield* client.push(TestLLM.complete({ reason: "stop" }, ...(answer === "" ? [] : text(answer))))
+        expect(yield* ai.text({ model, prompt: "Say hello." })).toBe(answer)
+      }
       const cases = [
-        { reason: "length", raw: "max_tokens", details: { kind: "output-limit", maxTokens: 3 } },
-        { reason: "content-filter", raw: "content_filter", details: { kind: "content-filter" } },
+        { finish: { reason: "length", raw: "max_tokens" }, details: { kind: "output-limit", maxTokens: 3 } },
+        { finish: { reason: "content-filter", raw: "content_filter" }, details: { kind: "content-filter" } },
+        { finish: { reason: "refusal", raw: "stop" }, details: { kind: "refusal" } },
+        { finish: { reason: "tool-calls", raw: "tool_calls" }, details: { kind: "tool-calls" } },
+        { finish: { reason: "unknown", raw: "PAUSED" }, details: { kind: "unknown-finish" } },
       ] as const
       for (const item of cases) {
         yield* client.push(
           TestLLM.complete(
-            { reason: item.reason, raw: item.raw },
-            StreamEvent.textStart({ id: "text-1" }),
-            StreamEvent.textDelta({ id: "text-1", text: "Hel" }),
-            StreamEvent.textEnd({ id: "text-1" }),
+            item.finish,
+            ...text("Hel"),
+            ...(item.finish.reason === "refusal" ? [StreamEvent.refusal({ text: "I can't help with that." })] : []),
           ),
         )
         const error = yield* ai.text({ model, prompt: "Say hello.", maxTokens: 3 }).pipe(Effect.flip)
-        expect(error.details).toMatchObject({ ...item.details, partial: "Hel", raw: item.raw })
+        expect(error.details).toMatchObject({ ...item.details, raw: item.finish.raw })
+        expect(error.partial && Message.text(error.partial.message)).toBe("Hel")
+        expect(error.partial?.finish).toEqual(item.finish)
         expect(error.isRetryable).toBe(false)
+        if (item.finish.reason === "refusal") {
+          expect(error.partial && Message.refusal(error.partial.message)).toBe("I can't help with that.")
+          expect(error.message).toBe("The model refused: I can't help with that.")
+        }
       }
     }),
   )

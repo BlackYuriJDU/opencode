@@ -1,6 +1,6 @@
 import { describe, expect } from "bun:test"
 import { Effect, Layer } from "effect"
-import { AI, AIError, Media } from "../src/effect.js"
+import { AI, AIError, Media, Message } from "../src/effect.js"
 import { collectImageResponse } from "../src/image.js"
 import { Google } from "../src/providers/google.js"
 import { collectSpeechResponse, Speech } from "../src/speech.js"
@@ -41,7 +41,7 @@ const outcome = (effect: Effect.Effect<unknown, AIError>) =>
     Effect.map((error) => ({
       reason: error.reason._tag,
       kind: error.details.kind,
-      partial: "partial" in error.details ? error.details.partial : undefined,
+      partial: error.partial && Message.text(error.partial.message),
     })),
   )
 
@@ -53,7 +53,7 @@ describe("media calls fail on a cut-off or incomplete answer", () => {
     {
       modality: "speech",
       body: document(spoken, "MAX_TOKENS"),
-      expected: { reason: "AnswerCutOff", kind: "output-limit", partial: "" },
+      expected: { reason: "IncompleteAnswer", kind: "output-limit", partial: undefined },
     },
     {
       modality: "speech",
@@ -69,7 +69,7 @@ describe("media calls fail on a cut-off or incomplete answer", () => {
     {
       modality: "transcription",
       body: document(heard, "MAX_TOKENS"),
-      expected: { reason: "AnswerCutOff", kind: "output-limit", partial: "Hello" },
+      expected: { reason: "IncompleteAnswer", kind: "output-limit", partial: "Hello" },
     },
     {
       modality: "transcription",

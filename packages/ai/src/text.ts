@@ -12,9 +12,10 @@ import {
   type TriggerCompactOptions,
 } from "./route/client.js"
 import {
-  InvalidProviderOutputError,
   InvalidRequestError,
-  AnswerCutOffError,
+  IncompleteAnswerError,
+  StructuredOutputError,
+  type FinishReason,
   mergeGeneration,
   AIError,
   StreamEvent,
@@ -51,6 +52,13 @@ export type LLMRequestInput<
   Tools extends RequestTools = RequestTools,
   Choice extends ToolChoice.Input = ToolChoice.Input,
 > = TextRequestFields<Model, Tools, Choice> & PromptOrMessages
+
+/** What `text` takes: a request without `tools`, since a tool call is never a text answer. */
+export type TextInput<Model extends LanguageModel = LanguageModel> = Omit<
+  TextRequestFields<Model>,
+  "tools" | "toolChoice"
+> &
+  PromptOrMessages
 
 /** What a request's `tools` takes. */
 export type RequestTools = ReadonlyArray<Tool | ToolEntryInput>
@@ -154,7 +162,7 @@ export function generate(input: Input, options?: StreamOptions) {
         Effect.flatMap((response) =>
           output === undefined
             ? Effect.succeed(response)
-            : decodeObject(output, response).pipe(
+            : decodeObject(output, response, input.maxTokens).pipe(
                 Effect.map((object) => ({ ...response, message: answerAsText(response.message), object })),
               ),
         ),
@@ -164,35 +172,14 @@ export function generate(input: Input, options?: StreamOptions) {
 }
 
 /**
- * Run one model call and return the text of its answer. An answer cut off by the output limit or a content filter
- * fails with an `AIError` whose `details.partial` holds the text that arrived.
+ * Run one model call and return the text of its answer, which may be empty. Only a complete answer (`finish.reason`
+ * `"stop"`) returns; any other stop fails with an `AIError` whose `partial` holds what arrived.
  */
-export const text = <
-  const Model extends LanguageModel,
-  Tools extends RequestTools = RequestTools,
-  const Choice extends ToolChoice.Input = ToolChoice.Input,
->(
-  input: LLMRequestInput<Model, Tools, Choice>,
-  options?: StreamOptions,
-) =>
+export const text = <const Model extends LanguageModel>(input: TextInput<Model>, options?: StreamOptions) =>
   generate(input, options).pipe(
     Effect.flatMap((response) => {
-      const answer = Message.text(response.message)
-      const finish = response.finish
-      if (finish.reason !== "length" && finish.reason !== "content-filter") return Effect.succeed(answer)
-      const limit = input.maxTokens === undefined ? "" : ` (maxTokens ${input.maxTokens})`
-      const reason = new AnswerCutOffError({
-        message:
-          finish.reason === "length"
-            ? `The model stopped at its output limit before finishing${limit}`
-            : `A content filter stopped the model before it finished${finish.detail ? `: ${finish.detail}` : ""}`,
-        stop: finish.reason === "length" ? "output-limit" : "content-filter",
-        partial: answer,
-        raw: finish.raw,
-        detail: finish.detail,
-        maxTokens: finish.reason === "length" ? input.maxTokens : undefined,
-      })
-      return Effect.fail(new AIError({ reason, partial: response }))
+      const failure = incompleteAnswer(response, input.maxTokens)
+      return failure === undefined ? Effect.succeed(Message.text(response.message)) : Effect.fail(failure)
     }),
   )
 
@@ -481,18 +468,53 @@ const answerAsText = (message: AssistantMessage) =>
     ),
   })
 
-const decodeObject = (output: Tool, response: TextResponse) => {
+const decodeObject = (output: Tool, response: TextResponse, maxTokens?: number) => {
   const call = Message.toolCalls(response.message).find((part) => part.name === OBJECT_TOOL)
-  const invalid = (message: string, cause?: unknown) =>
-    new AIError({ reason: new InvalidProviderOutputError({ message, cause }), partial: response })
-  // A cut-off call arrives with truncated or empty input, so its decode error would hide the real cause.
-  if (response.finish.reason === "length")
-    return Effect.fail(invalid("output hit the token limit before the forced tool call completed"))
+  const unreadable = (problem: "missing" | "decode", message: string, cause?: unknown) =>
+    new AIError({ reason: new StructuredOutputError({ message, problem, cause }), partial: response })
+  // A cut-off, filtered or refused answer arrives with truncated or no input, so a decode error would hide why.
+  const reason = response.finish.reason
+  const stopped =
+    reason === "length" || reason === "content-filter" || reason === "refusal"
+      ? incompleteAnswer(response, maxTokens)
+      : undefined
+  if (stopped) return Effect.fail(stopped)
   if (call)
     return compiled(output)
       .decode(call.input)
-      .pipe(Effect.mapError((error) => invalid(`schema decode failed: ${error.message}`, error)))
-  return Effect.fail(invalid(`model did not call the forced \`${OBJECT_TOOL}\` tool`))
+      .pipe(Effect.mapError((error) => unreadable("decode", `schema decode failed: ${error.message}`, error)))
+  return Effect.fail(unreadable("missing", `model did not call the forced \`${OBJECT_TOOL}\` tool`))
+}
+
+/** The failure for a response that is not a complete answer, or `undefined` when the model finished with `stop`. */
+const incompleteAnswer = (response: TextResponse, maxTokens: number | undefined) => {
+  const finish = response.finish
+  if (finish.reason === "stop") return undefined
+  const stop = {
+    length: "output-limit",
+    "content-filter": "content-filter",
+    refusal: "refusal",
+    "tool-calls": "tool-calls",
+    unknown: "unknown-finish",
+  } as const satisfies Record<Exclude<FinishReason, "stop">, IncompleteAnswerError["stop"]>
+  const refusal = Message.refusal(response.message)
+  const message = {
+    length: `The model stopped at its output limit before finishing${maxTokens === undefined ? "" : ` (maxTokens ${maxTokens})`}`,
+    "content-filter": `A content filter stopped the model before it finished${finish.detail ? `: ${finish.detail}` : ""}`,
+    refusal: `The model refused${refusal ? `: ${refusal}` : finish.detail ? `: ${finish.detail}` : ""}`,
+    "tool-calls": "The model called a tool instead of answering",
+    unknown: `The model stopped without saying why${finish.raw ? ` (${finish.raw})` : ""}`,
+  }[finish.reason]
+  return new AIError({
+    reason: new IncompleteAnswerError({
+      message,
+      stop: stop[finish.reason],
+      raw: finish.raw,
+      detail: finish.detail,
+      maxTokens: finish.reason === "length" ? maxTokens : undefined,
+    }),
+    partial: response,
+  })
 }
 
 /** Normalize text request input into a plain `LLMRequest`, with `prompt` turned into the one user message. */
