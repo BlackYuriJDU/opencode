@@ -458,7 +458,7 @@ it.effect("fails an AI SDK stream that finishes with an error", () =>
 
     expect(error.reason._tag).toBe("UnknownProvider")
     expect(error.message).toContain("finish reason: ERROR")
-    expect(error.partial && Message.text(error.partial.message)).toBe("Part")
+    expect(error.partial?.text).toBe("Part")
   }),
 )
 

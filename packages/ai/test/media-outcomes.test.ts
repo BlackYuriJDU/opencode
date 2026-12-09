@@ -1,6 +1,6 @@
 import { describe, expect } from "bun:test"
 import { Effect, Layer } from "effect"
-import { AI, AIError, Media, Message } from "../src/effect.js"
+import { AI, AIError, Media } from "../src/effect.js"
 import { collectImageResponse } from "../src/image.js"
 import { Google } from "../src/providers/google.js"
 import { collectSpeechResponse, Speech } from "../src/speech.js"
@@ -41,7 +41,7 @@ const outcome = (effect: Effect.Effect<unknown, AIError>) =>
     Effect.map((error) => ({
       reason: error.reason._tag,
       kind: error.details.kind,
-      partial: error.partial && Message.text(error.partial.message),
+      partial: error.partial?.text,
     })),
   )
 

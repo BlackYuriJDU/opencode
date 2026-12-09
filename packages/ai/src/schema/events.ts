@@ -11,11 +11,10 @@ import {
   ToolResultValue,
 } from "./messages.js"
 import { NativeMetadata } from "./options.js"
-import { Media } from "../media.js"
+import { FinishDetails, type PartialResponse } from "./finish.js"
 
-/** Why the model stopped. A failed call is an `AIError`, never a finish reason. */
-export const FinishReason = Schema.Literals(["stop", "length", "tool-calls", "content-filter", "refusal", "unknown"])
-export type FinishReason = Schema.Schema.Type<typeof FinishReason>
+export { FinishDetails, FinishReason, PartialResponse } from "./finish.js"
+import { Media } from "../media.js"
 
 /** Image usage in the units the provider reported. `tokens` is a subset of `Usage.inputTokens` or `outputTokens`. */
 export const ImageMeter = Schema.Struct({
@@ -276,15 +275,6 @@ export const ToolResult = Schema.Struct({
   native: Schema.optional(NativeMetadata),
 }).annotate({ identifier: "AI.Event.ToolResult" })
 export type ToolResult = Schema.Schema.Type<typeof ToolResult>
-
-/** Why a model call stopped: the normalized `reason`, a human-readable `detail`, and the provider's `raw` finish reason. */
-export const FinishDetails = Schema.Struct({
-  reason: FinishReason,
-  /** The provider's human-readable explanation, such as why a content filter stopped the response. */
-  detail: Schema.optional(Schema.String),
-  raw: Schema.optional(Schema.String),
-}).annotate({ identifier: "AI.FinishDetails" })
-export type FinishDetails = Schema.Schema.Type<typeof FinishDetails>
 
 export const StepFinish = Schema.Struct({
   type: Schema.tag("step-finish"),
@@ -680,17 +670,6 @@ export interface TextResponse {
   readonly finish: FinishDetails
 }
 
-/**
- * Output that arrived before a call failed, on `AIError.partial`: the assistant `message` so far, its `usage`, and
- * `finish` when the model finished but the call still failed. Absent `finish` means the call failed mid-stream.
- */
-export const PartialResponse = Schema.Struct({
-  message: AssistantMessage,
-  usage: Schema.optional(Usage),
-  finish: Schema.optional(FinishDetails),
-}).annotate({ identifier: "AI.PartialResponse" })
-export type PartialResponse = Schema.Schema.Type<typeof PartialResponse>
-
 /** One call's folded output and the events it came from. Internal: `generate` returns a `TextResponse`. */
 export class LLMResponse extends Schema.Class<LLMResponse>("AI.Response")({
   message: AssistantMessage,
@@ -748,13 +727,17 @@ export namespace ResponseFold {
 
   /** Output that arrived before a failure, or `undefined` if only `step-start` did. */
   export const partial = (state: State): PartialResponse | undefined =>
-    state.events.every((event) => event.type === "step-start")
-      ? undefined
-      : {
-          message: state.message,
-          ...(state.usage === undefined ? {} : { usage: state.usage }),
-          ...(state.finish === undefined ? {} : { finish: state.finish }),
-        }
+    state.events.every((event) => event.type === "step-start") ? undefined : partialOf(state.message, state.finish)
+
+  /** The serializable part of a response for `AIError.partial`: its answer text, refusal text and finish. */
+  export const partialOf = (message: AssistantMessage, finish: FinishDetails | undefined): PartialResponse => {
+    const refusal = Message.refusal(message)
+    return {
+      text: Message.text(message),
+      ...(refusal === "" ? {} : { refusal }),
+      ...(finish === undefined ? {} : { finish }),
+    }
+  }
 }
 
 export namespace LLMResponse {

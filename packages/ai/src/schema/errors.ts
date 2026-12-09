@@ -2,7 +2,7 @@ import { Schema } from "effect"
 import { NonNegativeInt } from "@opencode/schema"
 import { Tool } from "@opencode/schema/tool"
 import { ProviderID, RouteID } from "./ids.js"
-import type { PartialResponse } from "./events.js"
+import { PartialResponse } from "./finish.js"
 import { awsErrorType, providerCodes } from "../utils/provider-codes.js"
 
 export const ProviderFailureClassification = Schema.Literals([
@@ -276,20 +276,10 @@ export type TimeoutScope = "headers" | "chunk" | "total" | "poll"
 
 export class AIError extends Schema.TaggedError<AIError>()("AI.Error", {
   reason: AIErrorReason,
+  /** What arrived before the call failed; see `PartialResponse`. */
+  partial: Schema.optional(PartialResponse),
 }) {
   override readonly cause = this.reason
-  /**
-   * What arrived before the call failed: the assistant `message` so far, its `usage`, and `finish` when the model
-   * finished but the call still failed, such as `ai.text` on a cut-off answer. Encode it with the `PartialResponse`
-   * schema; `AIError`'s own encoding omits it.
-   */
-  readonly partial?: PartialResponse
-
-  constructor(props: Pick<AIError, "reason" | "partial">) {
-    super({ reason: props.reason })
-    this.partial = props.partial
-  }
-
   override get message(): string {
     return this.reason.message
   }

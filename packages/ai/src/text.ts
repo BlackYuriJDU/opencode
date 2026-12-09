@@ -470,12 +470,17 @@ const answerAsText = (message: AssistantMessage) =>
 
 const decodeObject = (output: Tool, response: TextResponse) => {
   const call = Message.toolCalls(response.message).find((part) => part.name === OBJECT_TOOL)
+  // The partial shows the answer tool's input as the JSON text it would have decoded from.
+  const answered = { ...response, message: answerAsText(response.message) }
   const unreadable = (problem: "missing" | "decode", message: string, cause?: unknown) =>
-    new AIError({ reason: new StructuredOutputError({ message, problem, cause }), partial: response })
+    new AIError({
+      reason: new StructuredOutputError({ message, problem, cause }),
+      partial: ResponseFold.partialOf(answered.message, answered.finish),
+    })
   // A cut-off, filtered or refused answer arrives with truncated or no input, so a decode error would hide why.
   const reason = response.finish.reason
   const stopped =
-    reason === "length" || reason === "content-filter" || reason === "refusal" ? incompleteAnswer(response) : undefined
+    reason === "length" || reason === "content-filter" || reason === "refusal" ? incompleteAnswer(answered) : undefined
   if (stopped) return Effect.fail(stopped)
   if (call)
     return compiled(output)
@@ -510,7 +515,7 @@ const incompleteAnswer = (response: TextResponse) => {
       raw: finish.raw,
       detail: finish.detail,
     }),
-    partial: response,
+    partial: ResponseFold.partialOf(response.message, finish),
   })
 }
 

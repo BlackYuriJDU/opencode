@@ -203,7 +203,7 @@ res.object.city
 the model answers. When a
 `loop` step calls the hidden tool alongside other tools, those tools still run and the loop ends with that step's
 answer, without another model call. The hidden call then stays in `message` with a plain success result, so every call
-in the history has a result. A decode failure is an `AIError` whose `partial` holds the response; in that case the
+in the history has a result. A decode failure is an `AIError` whose `partial.text` holds the answer's JSON; in that case the
 step's other tools don't run.
 
 ### Outcomes
@@ -217,14 +217,14 @@ Cancelling is separate: a Promise call rejects with `signal.reason`, and an Effe
 - `text`, `object` and media calls return a value only for a complete answer. `text` returns the answer for `stop`,
   even when it's `""`; any other stop fails with `output-limit`, `content-filter`, `refusal`, `tool-calls` or
   `unknown-finish`, and `object` also fails with `structured-output` when the answer is missing or doesn't decode.
-  `error.partial` holds what arrived: `{ message, usage?, finish? }`, the `PartialResponse` schema.
+  `error.partial` holds what arrived as plain data: `{ text, refusal?, finish? }`, the `PartialResponse` schema, and
+  `AIError` encodes it.
 
 ```ts
 try {
   console.log(await ai.text({ model, prompt: "Summarize this.", maxTokens: 100 }))
 } catch (error) {
-  if (error instanceof AIError && error.details.kind === "output-limit")
-    console.log(error.partial && Message.text(error.partial.message)) // the answer so far
+  if (error instanceof AIError && error.details.kind === "output-limit") console.log(error.partial?.text) // the answer so far
 }
 ```
 
@@ -270,7 +270,7 @@ try {
 | `auth`              | Missing, invalid or unauthorized credentials                                           | `status`, `code`                  |
 | `content-filter`    | Blocked by the provider's content policy, or a filter stopped an answer `text` needed  | `status`, `code`, `raw`, `detail` |
 | `output-limit`      | The output token limit cut off an answer `text`, `object` or a media call needed       | `raw`, `detail`                   |
-| `refusal`           | The provider flagged the answer as a refusal; its text is in `partial`                 | `raw`, `detail`                   |
+| `refusal`           | The provider flagged the answer as a refusal; its text is `partial.refusal`            | `raw`, `detail`                   |
 | `tool-calls`        | The model called a tool where `text` needed an answer                                  | `raw`                             |
 | `unknown-finish`    | The model stopped without saying why, where `text` needed an answer                    | `raw`                             |
 | `structured-output` | A `schema` answer is `missing` or doesn't `decode`                                     | `problem`                         |

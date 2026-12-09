@@ -7,7 +7,6 @@ import {
   AIError,
   IncompleteAnswerError,
   ContentPolicyError,
-  Message,
   ProviderID,
   Usage,
   type NativeMetadata,
@@ -143,7 +142,7 @@ export const stopped = (name: string, chunk: Chunk, frame: string, partial: stri
         stop: "output-limit",
         raw: finishReason,
       }),
-      partial: partial === "" ? undefined : { message: Message.assistant(partial) },
+      partial: partial === "" ? undefined : { text: partial },
     })
   return undefined
 }

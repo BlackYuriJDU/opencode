@@ -202,7 +202,7 @@ describe("ai.generate with schema", () => {
         .pipe(Effect.provide(layer), Effect.flip)
 
       expect(error.message).toContain("schema decode failed")
-      expect(error.partial && Message.toolCalls(error.partial.message)[0]?.input).toEqual({ value: "not-a-number" })
+      expect(error.partial?.text).toBe('{"value":"not-a-number"}')
     }),
   )
 })
@@ -269,7 +269,7 @@ describe("ai.generate with a Standard Schema", () => {
         .pipe(Effect.provide(answering('{"value":"not-a-number"}', [])), Effect.flip)
 
       expect(error.message).toContain("schema decode failed")
-      expect(error.partial && Message.toolCalls(error.partial.message)[0]?.input).toEqual({ value: "not-a-number" })
+      expect(error.partial?.text).toBe('{"value":"not-a-number"}')
     }),
   )
 })
@@ -416,11 +416,11 @@ describe("schema on ai.stream and ai.loop", () => {
         )
         const error = yield* ai.text({ model, prompt: "Say hello." }).pipe(Effect.flip)
         expect(error.details).toMatchObject({ ...item.details, raw: item.finish.raw })
-        expect(error.partial && Message.text(error.partial.message)).toBe("Hel")
+        expect(error.partial?.text).toBe("Hel")
         expect(error.partial?.finish).toEqual(item.finish)
         expect(error.isRetryable).toBe(false)
         if (item.finish.reason === "refusal") {
-          expect(error.partial && Message.refusal(error.partial.message)).toBe("I can't help with that.")
+          expect(error.partial?.refusal).toBe("I can't help with that.")
           expect(error.message).toBe("The model refused: I can't help with that.")
         }
       }

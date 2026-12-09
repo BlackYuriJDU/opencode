@@ -163,7 +163,7 @@ it.effect("Cohere fails a stream that stops with ERROR or TIMEOUT, keeping the p
       expect(error.reason._tag).toBe(tag)
       expect(error.message).toContain(`Cohere Chat stopped with ${reason}`)
       expect(error.isRetryable).toBe(true)
-      expect(error.partial && Message.text(error.partial.message)).toBe("Part")
+      expect(error.partial?.text).toBe("Part")
     }
   }),
 )
