@@ -28397,7 +28397,7 @@
           },
           "finish": {
             "type": "string",
-            "enum": ["stop", "length", "tool-calls", "content-filter", "refusal", "unknown", "error"]
+            "enum": ["stop", "length", "tool-calls", "content-filter", "error", "unknown", "refusal"]
           },
           "rawFinish": {
             "type": "string"
@@ -35051,7 +35051,7 @@
               },
               "finish": {
                 "type": "string",
-                "enum": ["stop", "length", "tool-calls", "content-filter", "refusal", "unknown", "error"]
+                "enum": ["stop", "length", "tool-calls", "content-filter", "error", "unknown", "refusal"]
               },
               "rawFinish": {
                 "type": "string"

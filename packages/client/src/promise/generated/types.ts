@@ -1772,7 +1772,7 @@ export type SessionStepEnded = {
   data: {
     sessionID: SessionID
     assistantMessageID: SessionMessageID
-    finish: "stop" | "length" | "tool-calls" | "content-filter" | "refusal" | "unknown" | "error"
+    finish: "stop" | "length" | "tool-calls" | "content-filter" | "error" | "unknown" | "refusal"
     rawFinish?: string
     native?: SessionMessageNative1
     cost: MoneyUSD
@@ -3216,7 +3216,7 @@ export type SessionMessageAssistant = {
   model: ModelRef
   content: Array<SessionMessageAssistantText | SessionMessageAssistantReasoning | SessionMessageAssistantTool>
   snapshot?: { start?: SnapshotID; end?: SnapshotID; files?: Array<RelativePath> }
-  finish?: "stop" | "length" | "tool-calls" | "content-filter" | "refusal" | "unknown" | "error"
+  finish?: "stop" | "length" | "tool-calls" | "content-filter" | "error" | "unknown" | "refusal"
   rawFinish?: string
   native?: SessionMessageNative
   cost?: MoneyUSD

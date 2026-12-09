@@ -1043,7 +1043,7 @@ export type ExperimentalSessionLogOutput =
           readonly data: {
             readonly sessionID: Session.ID
             readonly assistantMessageID: SessionMessage.ID
-            readonly finish: "stop" | "length" | "tool-calls" | "content-filter" | "refusal" | "unknown" | "error"
+            readonly finish: "stop" | "length" | "tool-calls" | "content-filter" | "error" | "unknown" | "refusal"
             readonly rawFinish?: string | undefined
             readonly native?: SessionMessage.Native | undefined
             readonly cost: Money.USD

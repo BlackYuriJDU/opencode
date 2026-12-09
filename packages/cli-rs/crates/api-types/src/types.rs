@@ -1622,9 +1622,9 @@ SessionMessageAssistantFinish {
     Length => "length",
     ToolCalls => "tool-calls",
     ContentFilter => "content-filter",
-    Refusal => "refusal",
-    Unknown2 => "unknown",
     Error => "error",
+    Unknown2 => "unknown",
+    Refusal => "refusal",
 }
 }
 

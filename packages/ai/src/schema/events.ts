@@ -1,5 +1,4 @@
 import { Schema } from "effect"
-import { LLM } from "@opencode/schema/llm"
 import { ContentBlockID, ToolCallID } from "./ids.js"
 import {
   AssistantMessage,
@@ -14,7 +13,8 @@ import {
 import { NativeMetadata } from "./options.js"
 import { Media } from "../media.js"
 
-export const FinishReason = LLM.FinishReason
+/** Why the model stopped. A failed call is an `AIError`, never a finish reason. */
+export const FinishReason = Schema.Literals(["stop", "length", "tool-calls", "content-filter", "refusal", "unknown"])
 export type FinishReason = Schema.Schema.Type<typeof FinishReason>
 
 /** Image usage in the units the provider reported. `tokens` is a subset of `Usage.inputTokens` or `outputTokens`. */

@@ -17,7 +17,6 @@ import { Connection } from "@opencode/schema/connection"
 import { Credential } from "@opencode/schema/credential"
 import { FileSystem } from "@opencode/schema/filesystem"
 import { Integration } from "@opencode/schema/integration"
-import { LLM } from "@opencode/schema/llm"
 import { Permission } from "@opencode/schema/permission"
 import { Pty } from "@opencode/schema/pty"
 import { Reference } from "@opencode/schema/reference"
@@ -34,7 +33,6 @@ test("Core reuses the canonical shared schemas", async () => {
     coreFileSystem,
     coreIntegration,
     coreLocation,
-    coreAI,
     coreModel,
     corePermission,
     coreWorktree,
@@ -54,7 +52,6 @@ test("Core reuses the canonical shared schemas", async () => {
     import("@opencode/core/filesystem"),
     import("@opencode/core/integration"),
     import("@opencode/core/location"),
-    import("@opencode/ai/effect"),
     import("@opencode/core/model"),
     import("@opencode/core/permission"),
     import("@opencode/core/worktree"),
@@ -93,7 +90,6 @@ test("Core reuses the canonical shared schemas", async () => {
     [coreIntegration.Method, Integration.Method],
     [coreIntegration.Ref, Integration.Ref],
     [coreLocation.Ref, Location.Ref],
-    [coreAI.FinishReason, LLM.FinishReason],
     [coreModel.ID, Model.ID],
     [coreModel.VariantID, Model.VariantID],
     [coreModel.Ref, Model.Ref],

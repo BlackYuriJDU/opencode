@@ -6710,7 +6710,7 @@ describe("SessionRunnerLLM", () => {
       { type: "user" },
       {
         type: "assistant",
-        finish: "refusal",
+        finish: "content-filter",
         rawFinish: "stop",
         error: { type: "provider.refusal", message: "The model refused the request" },
         content: [Expected.text("I can't help with that.")],

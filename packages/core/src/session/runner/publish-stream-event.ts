@@ -439,9 +439,11 @@ export const createStreamEventPublisher = (bus: Pick<Bus.Interface, "publish">, 
       sessionID: input.sessionID,
       assistantMessageID,
       error: stepFailure,
+      // Released clients reject a `refusal` finish, so a refusal is recorded as `content-filter`; its
+      // `provider.refusal` error tells them apart.
       finish:
         stepSettlement?.finish === "content-filter" || stepSettlement?.finish === "refusal"
-          ? stepSettlement.finish
+          ? "content-filter"
           : undefined,
       rawFinish: stepSettlement?.rawFinish,
       native: stepSettlement?.native,

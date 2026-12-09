@@ -3557,7 +3557,7 @@ declare module "opencode:plugin" {
       end?: SnapshotID
       files?: RelativePath[]
     }
-    finish?: "stop" | "length" | "tool-calls" | "content-filter" | "refusal" | "unknown" | "error"
+    finish?: "stop" | "length" | "tool-calls" | "content-filter" | "error" | "unknown" | "refusal"
     rawFinish?: string
     native?: SessionMessageNative
     cost?: MoneyUSD
@@ -3962,7 +3962,7 @@ declare module "opencode:plugin" {
   export type SessionStepEnded = _Event2<"session.step.ended", {
     sessionID: SessionID
     assistantMessageID: SessionMessageID
-    finish: "stop" | "length" | "tool-calls" | "content-filter" | "refusal" | "unknown" | "error"
+    finish: "stop" | "length" | "tool-calls" | "content-filter" | "error" | "unknown" | "refusal"
     rawFinish?: string
     native?: SessionMessageNative
     cost: MoneyUSD

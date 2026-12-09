@@ -45,8 +45,7 @@ describe("SessionError", () => {
 })
 
 test("FinishReason is the closed normalized provider set", () => {
-  const reasons = ["stop", "length", "tool-calls", "content-filter", "refusal", "unknown"] as const
+  const reasons = ["stop", "length", "tool-calls", "content-filter", "error", "unknown", "refusal"] as const
   expect(reasons.map((reason) => Schema.decodeUnknownSync(LLM.FinishReason)(reason))).toEqual([...reasons])
-  expect(() => Schema.decodeUnknownSync(LLM.FinishReason)("error")).toThrow()
   expect(() => Schema.decodeUnknownSync(LLM.FinishReason)("other")).toThrow()
 })

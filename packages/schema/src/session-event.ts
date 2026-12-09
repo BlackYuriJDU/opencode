@@ -3,6 +3,7 @@ export * as SessionEvent from "./session-event.js"
 import { Schema } from "effect"
 import { optional } from "./schema.js"
 import { Event } from "./event.js"
+import { FinishReason } from "./llm.js"
 import { Content } from "./tool.js"
 import { Model } from "./model.js"
 import { NonNegativeInt, PositiveInt, RelativePath } from "./schema.js"
@@ -373,8 +374,7 @@ export namespace Step {
     schema: {
       ...Base,
       assistantMessageID: SessionMessage.ID,
-      // Steps recorded while `error` was a provider finish reason still read.
-      finish: SessionMessage.AssistantFinish,
+      finish: FinishReason,
       rawFinish: Schema.String.pipe(optional),
       native: SessionMessage.Native.pipe(optional),
       cost: Money.USD,
@@ -392,6 +392,7 @@ export namespace Step {
       ...Base,
       assistantMessageID: SessionMessage.ID,
       error: SessionError.Error,
+      // Accepted for later; a refusal is written as `content-filter` while released clients only know that one.
       finish: Schema.Literals(["content-filter", "refusal"]).pipe(optional),
       rawFinish: Schema.String.pipe(optional),
       native: SessionMessage.Native.pipe(optional),
