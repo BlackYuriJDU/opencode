@@ -209,7 +209,9 @@ describe("cloud providers", () => {
       expect(model.api.baseURL).toBe(
         "https://us-east5-aiplatform.googleapis.com/v1beta1/projects/env-project/locations/us-east5/publishers/google",
       )
-      const tuned = GoogleVertex.googleVertex({ accessToken: "t", project: "p", location: "global" }).model("endpoints/42")
+      const tuned = GoogleVertex.googleVertex({ accessToken: "t", project: "p", location: "global" }).model(
+        "endpoints/42",
+      )
       expect(tuned.api.baseURL).toBe("https://aiplatform.googleapis.com/v1beta1/projects/p/locations/global")
     }),
   )

@@ -158,7 +158,6 @@ export class IncompleteAnswerError extends Schema.TaggedError<IncompleteAnswerEr
     stop: Schema.Literals(["output-limit", "content-filter", "refusal", "tool-calls", "unknown-finish"]),
     raw: Schema.optional(Schema.String),
     detail: Schema.optional(Schema.String),
-    maxTokens: Schema.optional(Schema.Number),
   },
 ) {}
 
@@ -253,10 +252,7 @@ export type AIErrorDetails =
   | ({ readonly kind: "invalid-request"; readonly parameter?: string } & ProviderReport)
   | ({ readonly kind: "auth" } & ProviderReport)
   | ({ readonly kind: "content-filter" } & ProviderReport & Stop)
-  | ({ readonly kind: "output-limit"; readonly maxTokens?: number } & Stop)
-  | ({ readonly kind: "refusal" } & Stop)
-  | ({ readonly kind: "tool-calls" } & Stop)
-  | ({ readonly kind: "unknown-finish" } & Stop)
+  | ({ readonly kind: "output-limit" | "refusal" | "tool-calls" | "unknown-finish" } & Stop)
   | { readonly kind: "structured-output"; readonly problem: "missing" | "decode" }
   | ({ readonly kind: "provider" } & ProviderReport & RetryAfter)
   | ({ readonly kind: "invalid-output"; readonly route?: string } & ProviderReport)
@@ -370,7 +366,6 @@ export class AIError extends Schema.TaggedError<AIError>()("AI.Error", {
         return { kind: "unsupported", operation: reason.operation }
       case "IncompleteAnswer": {
         const stop = { raw: reason.raw, detail: reason.detail }
-        if (reason.stop === "output-limit") return { kind: "output-limit", ...stop, maxTokens: reason.maxTokens }
         if (reason.stop === "content-filter") return { kind: "content-filter", ...report, ...stop }
         return { kind: reason.stop, ...stop }
       }

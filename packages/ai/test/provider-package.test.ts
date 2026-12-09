@@ -683,7 +683,9 @@ describe("provider package settings", () => {
     // Core passes AI SDK credentials without a region and relies on AWS_REGION.
     expect(await baseURL(() => converse({ credentials: keys }), { AWS_REGION: "us-west-2" })).toBe(runtime("us-west-2"))
     expect(
-      await baseURL(() => loose(Mantle.model, "openai.gpt-oss-120b", { credentials: keys }), { AWS_REGION: "us-west-2" }),
+      await baseURL(() => loose(Mantle.model, "openai.gpt-oss-120b", { credentials: keys }), {
+        AWS_REGION: "us-west-2",
+      }),
     ).toBe("https://bedrock-mantle.us-west-2.api.aws/v1")
     expect(await baseURL(() => converse({}), { AWS_DEFAULT_REGION: "eu-north-1" })).toBe(runtime("eu-north-1"))
     expect(await baseURL(() => converse({}))).toBe(runtime("us-east-1"))

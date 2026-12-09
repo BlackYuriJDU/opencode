@@ -73,7 +73,6 @@ export const narrowing = (details: AIErrorDetails) => {
       details.code
       return [details.operation]
     case "output-limit":
-      return [details.raw, details.maxTokens]
     case "refusal":
     case "tool-calls":
     case "unknown-finish":

@@ -162,7 +162,7 @@ export function generate(input: Input, options?: StreamOptions) {
         Effect.flatMap((response) =>
           output === undefined
             ? Effect.succeed(response)
-            : decodeObject(output, response, input.maxTokens).pipe(
+            : decodeObject(output, response).pipe(
                 Effect.map((object) => ({ ...response, message: answerAsText(response.message), object })),
               ),
         ),
@@ -178,7 +178,7 @@ export function generate(input: Input, options?: StreamOptions) {
 export const text = <const Model extends LanguageModel>(input: TextInput<Model>, options?: StreamOptions) =>
   generate(input, options).pipe(
     Effect.flatMap((response) => {
-      const failure = incompleteAnswer(response, input.maxTokens)
+      const failure = incompleteAnswer(response)
       return failure === undefined ? Effect.succeed(Message.text(response.message)) : Effect.fail(failure)
     }),
   )
@@ -468,16 +468,14 @@ const answerAsText = (message: AssistantMessage) =>
     ),
   })
 
-const decodeObject = (output: Tool, response: TextResponse, maxTokens?: number) => {
+const decodeObject = (output: Tool, response: TextResponse) => {
   const call = Message.toolCalls(response.message).find((part) => part.name === OBJECT_TOOL)
   const unreadable = (problem: "missing" | "decode", message: string, cause?: unknown) =>
     new AIError({ reason: new StructuredOutputError({ message, problem, cause }), partial: response })
   // A cut-off, filtered or refused answer arrives with truncated or no input, so a decode error would hide why.
   const reason = response.finish.reason
   const stopped =
-    reason === "length" || reason === "content-filter" || reason === "refusal"
-      ? incompleteAnswer(response, maxTokens)
-      : undefined
+    reason === "length" || reason === "content-filter" || reason === "refusal" ? incompleteAnswer(response) : undefined
   if (stopped) return Effect.fail(stopped)
   if (call)
     return compiled(output)
@@ -487,7 +485,7 @@ const decodeObject = (output: Tool, response: TextResponse, maxTokens?: number) 
 }
 
 /** The failure for a response that is not a complete answer, or `undefined` when the model finished with `stop`. */
-const incompleteAnswer = (response: TextResponse, maxTokens: number | undefined) => {
+const incompleteAnswer = (response: TextResponse) => {
   const finish = response.finish
   if (finish.reason === "stop") return undefined
   const stop = {
@@ -499,7 +497,7 @@ const incompleteAnswer = (response: TextResponse, maxTokens: number | undefined)
   } as const satisfies Record<Exclude<FinishReason, "stop">, IncompleteAnswerError["stop"]>
   const refusal = Message.refusal(response.message)
   const message = {
-    length: `The model stopped at its output limit before finishing${maxTokens === undefined ? "" : ` (maxTokens ${maxTokens})`}`,
+    length: "The model stopped at its output limit before finishing",
     "content-filter": `A content filter stopped the model before it finished${finish.detail ? `: ${finish.detail}` : ""}`,
     refusal: `The model refused${refusal ? `: ${refusal}` : finish.detail ? `: ${finish.detail}` : ""}`,
     "tool-calls": "The model called a tool instead of answering",
@@ -511,7 +509,6 @@ const incompleteAnswer = (response: TextResponse, maxTokens: number | undefined)
       stop: stop[finish.reason],
       raw: finish.raw,
       detail: finish.detail,
-      maxTokens: finish.reason === "length" ? maxTokens : undefined,
     }),
     partial: response,
   })

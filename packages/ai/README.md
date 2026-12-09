@@ -269,7 +269,7 @@ try {
 | `invalid-request`   | The provider rejected the request as sent, such as an unknown model or a bad parameter | `status`, `code`, `parameter`     |
 | `auth`              | Missing, invalid or unauthorized credentials                                           | `status`, `code`                  |
 | `content-filter`    | Blocked by the provider's content policy, or a filter stopped an answer `text` needed  | `status`, `code`, `raw`, `detail` |
-| `output-limit`      | The output token limit cut off an answer `text`, `object` or a media call needed       | `maxTokens`, `raw`, `detail`      |
+| `output-limit`      | The output token limit cut off an answer `text`, `object` or a media call needed       | `raw`, `detail`                   |
 | `refusal`           | The provider flagged the answer as a refusal; its text is in `partial`                 | `raw`, `detail`                   |
 | `tool-calls`        | The model called a tool where `text` needed an answer                                  | `raw`                             |
 | `unknown-finish`    | The model stopped without saying why, where `text` needed an answer                    | `raw`                             |
