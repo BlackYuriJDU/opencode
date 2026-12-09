@@ -20,7 +20,7 @@ import { startFaq } from "./faq"
 import { startFrame } from "./footer"
 import { startIslands } from "./islands"
 import { closeMenus, startMenus } from "./menus"
-import { startTheme } from "./theme"
+import { setBarColor, startTheme } from "./theme"
 
 // The page reports to the Console's funnel from its markup, as every page does (lib/funnel.ts).
 Funnel.start(() => import("~/lib/funnel-config").then((module) => module.funnelConfig()))
@@ -126,13 +126,20 @@ function startShell() {
   })
   // The announcement banner, as SiteBanner (site-banner.tsx) runs it once hydrated: --banner-scroll
   // follows the scroll so the fixed frame rises with it, × remembers the message under
-  // site-banner-script.ts's dismissKey, and a closed banner leaves the tab order.
+  // site-banner-script.ts's dismissKey, and a closed banner leaves the tab order. The browser bar takes
+  // the banner's blue while it is open and covers the top of the screen (bannerTopColor), else the page's.
   const banner = $('[data-component="announcement-banner"]')
   if (banner) {
+    const link = banner.querySelector("a")
     let offset = "0px"
+    let top: boolean | undefined
     const scroll = () => {
       const next = `${Math.min(window.scrollY, 200)}px`
       if (next !== offset) site.style.setProperty("--banner-scroll", (offset = next))
+      const covers = site.hasAttribute("data-banner") && !!link && window.scrollY < link.offsetHeight
+      if (covers === top) return
+      top = covers
+      setBarColor(covers ? getComputedStyle(link).backgroundColor : undefined)
     }
     scroll()
     addEventListener("scroll", scroll, { passive: true })
@@ -142,6 +149,7 @@ function startShell() {
       localStorage.setItem("opencode-announcement-dismissed", announcementCopy(announcements[0]))
       site.removeAttribute("data-banner")
       banner.inert = true
+      scroll()
     })
   }
   // The skip link moves focus to the content, leaving the address as it is.
