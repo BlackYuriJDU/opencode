@@ -84,8 +84,9 @@ export const textEnd = (
 }
 
 /**
- * Emit the provider's structured refusal. This is the only way a protocol emits one, so a response with a `refusal`
- * part always finishes with `reason: "refusal"`. A refusal finish can still have no part: Anthropic's `refusal` stop
+ * Emit the provider's structured refusal. This is the only way a protocol emits one, and `finish` turns the response's
+ * `stop` into `refusal`, so a refusal part never ends in `stop`. A `tool-calls`, `length` or `content-filter` stop
+ * keeps its reason, which says what else happened. A refusal finish can have no part: Anthropic's `refusal` stop
  * comes without refusal text.
  */
 export const refusal = (state: State, events: StreamEvent[], text: string, native?: NativeMetadata): State => {
@@ -108,7 +109,7 @@ export const finish = (
   },
 ): State => {
   const closed = closeOpenBlocks(state, events)
-  events.push(StreamEvent.finish(closed.refused ? { ...input, reason: "refusal" } : input))
+  events.push(StreamEvent.finish(closed.refused && input.reason === "stop" ? { ...input, reason: "refusal" } : input))
   return { ...closed, started: false, refused: false }
 }
 
