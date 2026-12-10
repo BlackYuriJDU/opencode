@@ -297,7 +297,10 @@ const layer = Layer.effect(
         initial = undefined
         const estimate = SessionCompaction.estimatePrompt(loaded)
         const compacted = yield* compaction.compact({ reason: "auto", context: loaded, estimate })
-        if (compacted.status === "failed") return yield* new StepFailedError({ error: compacted.error })
+        // A window with no compactable history left (small local models) must not end the turn:
+        // skip this attempt and let the step run, where an overflow can still be recovered.
+        if (compacted.status === "failed" && compacted.error.type !== "compaction.unavailable")
+          return yield* new StepFailedError({ error: compacted.error })
         if (compacted.status === "completed") {
           mediaLimits.clearSession(sessionID)
           assistantMessageID = SessionMessage.ID.create()
